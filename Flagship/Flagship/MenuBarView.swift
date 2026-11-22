@@ -11,9 +11,7 @@ class MenuBarView: NSView {
     private var memoryText = "— G"
     private var temperatureText = "—"
     private var cpuUsage: Double?
-    private var memoryUsagePercent: Double?
-    private var memoryRamPercent: Double?
-    private var memorySwapMB: Double?
+    private var memoryPressure: MemoryPressureLevel?
     private var cpuTemperature: Double?
     private var instantTemperature: Double?
     private var isThermalSpike: Bool = false
@@ -102,9 +100,7 @@ class MenuBarView: NSView {
     func updateSystem(cpu: CPUStats, memory: MemoryStats) {
         lastMemory = memory
         cpuUsage = cpu.usagePercent
-        memoryUsagePercent = memory.totalBytes > 0 ? memory.usedPercent : nil
-        memoryRamPercent = memory.totalBytes > 0 ? memory.ramPercent : nil
-        memorySwapMB = memory.swapUsedBytes > 0 ? memory.swapUsedMB : nil
+        memoryPressure = memory.pressure
         cpuTemperature = cpu.temperature > 0 ? cpu.temperature : nil
         instantTemperature = cpu.instantTemperature > 0 ? cpu.instantTemperature : nil
         isThermalSpike = cpu.isThermalSpike
@@ -150,9 +146,7 @@ class MenuBarView: NSView {
         // Same font and baselines as the two speed lines.
         let cpuColor = prefs.colorMetrics ? MetricColors.menuBarLevel(cpuUsage, warning: 50, high: 80, appearance: effectiveAppearance) : textColor
         let memoryColor = prefs.colorMetrics ? MetricColors.menuBarMemoryLevel(
-            ramPercent: memoryRamPercent,
-            swapMB: memorySwapMB,
-            totalUsedPercent: memoryUsagePercent,
+            memoryPressure,
             appearance: effectiveAppearance
         ) : textColor
         let temperatureColor = prefs.colorMetrics ? MetricColors.menuBarLevel(cpuTemperature, warning: 70, high: 90, appearance: effectiveAppearance) : textColor

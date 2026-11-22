@@ -3,6 +3,7 @@ import Foundation
 struct SystemHistorySample {
     let time: TimeInterval
     let cpu: Double
+    let pressure: MemoryPressureLevel?
     let memoryGB: Double
     let ramUsedGB: Double
     let ramPercent: Double
@@ -28,6 +29,7 @@ final class MetricsHistory {
 
     func append(cpu: CPUStats, memory: MemoryStats, at time: TimeInterval = Date.timeIntervalSinceReferenceDate) {
         system.append(SystemHistorySample(time: time, cpu: cpu.usagePercent,
+            pressure: memory.pressure,
             memoryGB: memory.usedGB,
             ramUsedGB: memory.ramUsedGB,
             ramPercent: memory.ramPercent,

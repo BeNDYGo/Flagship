@@ -21,7 +21,14 @@ public struct CPUStats {
     public var isThermalSpike: Bool = false
 }
 
+enum MemoryPressureLevel: UInt32 {
+    case normal = 1
+    case warning = 2
+    case critical = 4
+}
+
 public struct MemoryStats {
+    var pressure: MemoryPressureLevel?
     public var usedBytes: UInt64 = 0
     public var ramUsedBytes: UInt64 = 0
     public var totalBytes: UInt64 = 0
@@ -303,6 +310,12 @@ public class StatsEngine {
     public func fetchMemoryStats() -> MemoryStats {
         var stats = MemoryStats()
         stats.totalBytes = totalPhysicalMemory
+        var pressure: UInt32 = 0
+        var pressureSize = MemoryLayout<UInt32>.size
+        if sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure, &pressureSize, nil, 0) == 0,
+           pressureSize == MemoryLayout<UInt32>.size {
+            stats.pressure = MemoryPressureLevel(rawValue: pressure)
+        }
         
         var stats64 = vm_statistics64_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)

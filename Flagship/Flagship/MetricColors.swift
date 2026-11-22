@@ -1,11 +1,5 @@
 import Cocoa
 
-enum MetricAlertLevel {
-    case normal
-    case warning
-    case critical
-}
-
 enum MetricColors {
     /// Small menu-bar glyphs need quieter colors with more luminance contrast
     /// than the saturated accent colors used by the larger dashboard charts.
@@ -30,48 +24,24 @@ enum MetricColors {
         return value >= high ? .systemRed : value >= warning ? .systemOrange : .systemGreen
     }
 
-    /// Evaluates memory alert level using physical RAM % and active Swap usage.
-    /// - Normal (Green): Physical RAM <= 85% AND Swap < 1024 MB
-    /// - Warning (Orange): Physical RAM > 85% OR Swap in 1024...3072 MB
-    /// - Critical (Red): Physical RAM >= 92% OR Swap >= 3072 MB (or total used >= 105%)
-    static func memoryAlertLevel(ramPercent: Double?, swapMB: Double?,
-                                 totalUsedPercent: Double? = nil) -> MetricAlertLevel {
-        guard let ram = ramPercent, ram.isFinite else { return .normal }
-        let swap = swapMB ?? 0.0
-        let total = totalUsedPercent ?? ram
-
-        if ram >= 92.0 || swap >= 3072.0 || total >= 105.0 {
-            return .critical
-        } else if ram >= 85.0 || swap >= 1024.0 {
-            return .warning
-        } else {
-            return .normal
+    static func memoryLevel(_ pressure: MemoryPressureLevel?) -> NSColor {
+        switch pressure {
+        case .normal: return .systemGreen
+        case .warning: return .systemYellow
+        case .critical: return .systemRed
+        case nil: return .labelColor
         }
     }
 
-    static func memoryLevel(ramPercent: Double?, swapMB: Double?,
-                            totalUsedPercent: Double? = nil) -> NSColor {
-        switch memoryAlertLevel(ramPercent: ramPercent, swapMB: swapMB, totalUsedPercent: totalUsedPercent) {
-        case .critical:
-            return .systemRed
-        case .warning:
-            return .systemOrange
-        case .normal:
-            return .systemGreen
-        }
-    }
-
-    static func menuBarMemoryLevel(ramPercent: Double?, swapMB: Double?,
-                                  totalUsedPercent: Double? = nil,
-                                  appearance: NSAppearance) -> NSColor {
-        let alert = memoryAlertLevel(ramPercent: ramPercent, swapMB: swapMB, totalUsedPercent: totalUsedPercent)
+    static func menuBarMemoryLevel(_ pressure: MemoryPressureLevel?, appearance: NSAppearance) -> NSColor {
+        guard let pressure = pressure else { return .labelColor }
         let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let rgb: (CGFloat, CGFloat, CGFloat)
-        switch alert {
+        switch pressure {
         case .critical:
             rgb = dark ? (215, 157, 152) : (156, 55, 53)
         case .warning:
-            rgb = dark ? (211, 179, 131) : (128, 80, 26)
+            rgb = dark ? (220, 200, 120) : (132, 103, 0)
         case .normal:
             rgb = dark ? (156, 195, 163) : (45, 101, 64)
         }

@@ -101,9 +101,7 @@ final class MetricsDashboardView: NSView {
             let tempRect = NSRect(x: 10, y: 150, width: 167, height: 106)
             let netRect = NSRect(x: 187, y: 150, width: 167, height: 106)
             let cpuColor = color(latest?.cpu ?? 0, warning: 50, high: 80)
-            let ramColor = MetricColors.memoryLevel(ramPercent: latest?.ramPercent,
-                                                    swapMB: latest?.swapUsedMB,
-                                                    totalUsedPercent: latest?.memoryPercent)
+            let ramColor = MetricColors.memoryLevel(latest?.pressure)
             let tempColor = color(latest?.temperature ?? 0, warning: 70, high: 90)
 
             card(cpuRect, title: "CPU", value: latest.map { String(format: "%.0f%%", $0.cpu) } ?? "—", tint: cpuColor)
@@ -135,12 +133,12 @@ final class MetricsDashboardView: NSView {
             plot(system.map { ($0.time, Optional($0.cpu)) }, in: plotRect(cpuRect), maxValue: 100, now: now, fill: true) {
                 self.color($0, warning: 50, high: 80)
             }
-            let currentSwapMB = system.last?.swapUsedMB
-            plot(system.map { ($0.time, Optional($0.memoryGB)) }, in: plotRect(ramRect),
-                 maxValue: system.last?.totalMemoryGB ?? 1, now: now, fill: true) {
-                let percent = $0 / max(system.last?.totalMemoryGB ?? 1, 1) * 100
-                return MetricColors.memoryLevel(ramPercent: percent, swapMB: currentSwapMB)
+            let pressureByTime = system.reduce(into: [TimeInterval: MemoryPressureLevel]()) { result, sample in
+                result[sample.time] = sample.pressure
             }
+            plot(system.map { ($0.time, Optional($0.memoryGB)) }, in: plotRect(ramRect),
+                 maxValue: system.last?.totalMemoryGB ?? 1, now: now, fill: true,
+                 colorAtTime: { MetricColors.memoryLevel(pressureByTime[$0]) }) { _ in .labelColor }
             plot(system.map { ($0.time, $0.temperature) }, in: plotRect(tempRect), maxValue: 110, now: now, fill: true) {
                 self.color($0, warning: 70, high: 90)
             }
@@ -341,6 +339,7 @@ final class MetricsDashboardView: NSView {
 
     private func plot(_ points: [(TimeInterval, Double?)], in rect: NSRect, maxValue: Double,
                       now: TimeInterval, grid: Bool = true, fill: Bool = false, maxGap: TimeInterval = 3,
+                      colorAtTime: ((TimeInterval) -> NSColor)? = nil,
                       tint: (Double) -> NSColor) {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
@@ -360,7 +359,7 @@ final class MetricsDashboardView: NSView {
             guard let value = value, value.isFinite, time <= now else { previous = nil; continue }
             let point = NSPoint(x: rect.minX + (time - now + history.duration) / history.duration * rect.width,
                                 y: rect.maxY - min(1, max(0, value / max(1, maxValue))) * rect.height)
-            let color = tint(value)
+            let color = colorAtTime?(time) ?? tint(value)
             if let last = previous, time - last.0 <= maxGap {
                 let line = NSBezierPath()
                 line.move(to: last.1)
