@@ -29,6 +29,11 @@ class Preferences {
         set { defaults.set(newValue, forKey: "colorMetrics"); notify() }
     }
 
+    var showSpeed: Bool {
+        get { defaults.object(forKey: "showSpeed") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "showSpeed"); notify() }
+    }
+
     var showCPU: Bool {
         get { defaults.object(forKey: "showCPU") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "showCPU"); notify() }

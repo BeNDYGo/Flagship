@@ -58,30 +58,34 @@ class MenuBarView: NSView {
     func calculateOptimalWidth() -> CGFloat {
         let prefs = Preferences.shared
 
-        let upStr = prefs.showArrows ? "\(rawUpload) ↑" : rawUpload
-        let downStr = prefs.showArrows ? "\(rawDownload) ↓" : rawDownload
-        let upSize = NSAttributedString(string: upStr, attributes: [.font: speedFont]).size()
-        let downSize = NSAttributedString(string: downStr, attributes: [.font: speedFont]).size()
+        let showUp = prefs.showSpeed && (prefs.displayMode == 0 || prefs.displayMode == 1)
+        let showDown = prefs.showSpeed && (prefs.displayMode == 0 || prefs.displayMode == 2)
 
         var totalWidth: CGFloat = 8.0
         if prefs.showCPU || prefs.showMemory { totalWidth += metricsWidth + 5.0 }
         if prefs.showTemperature { totalWidth += temperatureWidth + 5.0 }
 
-        let showUp = (prefs.displayMode == 0 || prefs.displayMode == 1)
-        let showDown = (prefs.displayMode == 0 || prefs.displayMode == 2)
-
         // Text width container
-        if showUp && showDown {
-            totalWidth += max(upSize.width, downSize.width)
-        } else if showUp {
-            totalWidth += upSize.width
-        } else if showDown {
-            totalWidth += downSize.width
+        if showUp || showDown {
+            let upStr = prefs.showArrows ? "\(rawUpload) ↑" : rawUpload
+            let downStr = prefs.showArrows ? "\(rawDownload) ↓" : rawDownload
+            let upSize = NSAttributedString(string: upStr, attributes: [.font: speedFont]).size()
+            let downSize = NSAttributedString(string: downStr, attributes: [.font: speedFont]).size()
+
+            if showUp && showDown {
+                totalWidth += max(upSize.width, downSize.width)
+            } else if showUp {
+                totalWidth += upSize.width
+            } else if showDown {
+                totalWidth += downSize.width
+            }
         }
 
         // Right side adornment (Flag or IP)
         if prefs.showFlag {
-            totalWidth += 4.0 // gap
+            if showUp || showDown {
+                totalWidth += 4.0 // gap between speed and flag
+            }
             if prefs.showIPInsteadOfFlag {
                 let ipSize = NSAttributedString(string: currentIP, attributes: [.font: speedFont]).size()
                 totalWidth += ipSize.width
@@ -135,14 +139,8 @@ class MenuBarView: NSView {
         let textColor = NSColor.labelColor
         let speedAttributes: [NSAttributedString.Key: Any] = [.font: speedFont, .foregroundColor: textColor]
         
-        let upStr = prefs.showArrows ? "\(rawUpload) ↑" : rawUpload
-        let downStr = prefs.showArrows ? "\(rawDownload) ↓" : rawDownload
-        
-        let upString = NSAttributedString(string: upStr, attributes: speedAttributes)
-        let downString = NSAttributedString(string: downStr, attributes: speedAttributes)
-        
-        let upSize = upString.size()
-        let downSize = downString.size()
+        let showUp = prefs.showSpeed && (prefs.displayMode == 0 || prefs.displayMode == 1)
+        let showDown = prefs.showSpeed && (prefs.displayMode == 0 || prefs.displayMode == 2)
         
         let viewWidth = self.bounds.width
         let viewHeight = self.bounds.height
@@ -201,26 +199,34 @@ class MenuBarView: NSView {
                 currentRightEdge -= flagSize.width
                 flagString.draw(at: NSPoint(x: currentRightEdge, y: flagY))
             }
-            currentRightEdge -= 4.0 // Gap between right-element and text
+            if showUp || showDown {
+                currentRightEdge -= 4.0 // Gap between right-element and text
+            }
         }
         
         // 2. Draw Text Logic
-        let showUp = (prefs.displayMode == 0 || prefs.displayMode == 1)
-        let showDown = (prefs.displayMode == 0 || prefs.displayMode == 2)
-        
-        if showUp && showDown {
-            upString.draw(at: NSPoint(x: currentRightEdge - upSize.width, y: 11.5))
-            downString.draw(at: NSPoint(x: currentRightEdge - downSize.width, y: 1.0))
-        } else if showUp {
-            // Only Drawing Upload — vertically center it
-            let textY = (viewHeight - upSize.height) / 2.0
-            let startX = currentRightEdge - upSize.width
-            upString.draw(at: NSPoint(x: startX, y: textY))
-        } else if showDown {
-            // Only Drawing Download — vertically center it
-            let textY = (viewHeight - downSize.height) / 2.0
-            let startX = currentRightEdge - downSize.width
-            downString.draw(at: NSPoint(x: startX, y: textY))
+        if showUp || showDown {
+            let upStr = prefs.showArrows ? "\(rawUpload) ↑" : rawUpload
+            let downStr = prefs.showArrows ? "\(rawDownload) ↓" : rawDownload
+            let upString = NSAttributedString(string: upStr, attributes: speedAttributes)
+            let downString = NSAttributedString(string: downStr, attributes: speedAttributes)
+            let upSize = upString.size()
+            let downSize = downString.size()
+
+            if showUp && showDown {
+                upString.draw(at: NSPoint(x: currentRightEdge - upSize.width, y: 11.5))
+                downString.draw(at: NSPoint(x: currentRightEdge - downSize.width, y: 1.0))
+            } else if showUp {
+                // Only Drawing Upload — vertically center it
+                let textY = (viewHeight - upSize.height) / 2.0
+                let startX = currentRightEdge - upSize.width
+                upString.draw(at: NSPoint(x: startX, y: textY))
+            } else if showDown {
+                // Only Drawing Download — vertically center it
+                let textY = (viewHeight - downSize.height) / 2.0
+                let startX = currentRightEdge - downSize.width
+                downString.draw(at: NSPoint(x: startX, y: textY))
+            }
         }
     }
     
