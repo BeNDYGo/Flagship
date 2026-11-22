@@ -22,6 +22,7 @@ final class NativeToggle: NSSwitch {
 class SettingsWindowController: NSWindowController, NSMenuDelegate {
 
     private var flagToggle: NativeToggle!
+    private var speedToggle: NativeToggle!
     private var arrowsToggle: NativeToggle!
     private var ipToggle: NativeToggle!
     private var loginToggle: NativeToggle!
@@ -32,7 +33,7 @@ class SettingsWindowController: NSWindowController, NSMenuDelegate {
 
     convenience init() {
         let windowWidth: CGFloat = 380
-        let contentHeight: CGFloat = 866
+        let contentHeight: CGFloat = 896
         let screenVisible = NSScreen.main?.visibleFrame.height ?? 900
         let windowHeight = min(contentHeight, screenVisible - 60)
 
@@ -114,7 +115,12 @@ class SettingsWindowController: NSWindowController, NSMenuDelegate {
 
         // Toggles
         flagToggle = addToggle(to: contentView, y: &y, padding: padding, label: "Show Country Flag", isOn: prefs.showFlag) { prefs.showFlag = $0 }
+        speedToggle = addToggle(to: contentView, y: &y, padding: padding, label: "Show Network Speed", isOn: prefs.showSpeed) { [weak self] isOn in
+            prefs.showSpeed = isOn
+            self?.arrowsToggle.isEnabled = isOn
+        }
         arrowsToggle = addToggle(to: contentView, y: &y, padding: padding, label: "Show Arrows", isOn: prefs.showArrows) { prefs.showArrows = $0 }
+        arrowsToggle.isEnabled = prefs.showSpeed
         ipToggle = addToggle(to: contentView, y: &y, padding: padding, label: "Show IP Instead of Flag", isOn: prefs.showIPInsteadOfFlag) { prefs.showIPInsteadOfFlag = $0 }
         _ = addToggle(to: contentView, y: &y, padding: padding, label: "Show IP in Menu", isOn: prefs.showIPInMenu) { prefs.showIPInMenu = $0 }
         _ = addToggle(to: contentView, y: &y, padding: padding, label: "Show CPU Usage", isOn: prefs.showCPU) { prefs.showCPU = $0 }
