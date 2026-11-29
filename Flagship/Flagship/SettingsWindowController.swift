@@ -30,6 +30,7 @@ class SettingsWindowController: NSWindowController, NSMenuDelegate {
     private let providerTester = IPFlagFetcher()
     private var providerMenu: NSMenu!
     private var testGeneration = 0
+    private var updateButton: NSButton?
 
     convenience init() {
         let windowWidth: CGFloat = 380
@@ -96,11 +97,17 @@ class SettingsWindowController: NSWindowController, NSMenuDelegate {
         y -= 22
 
         // ── Version ──
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.3.1"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.3.3"
         let vLabel = label("v\(version)", size: 11, weight: .regular, color: NSColor(white: 0.5, alpha: 1.0))
         vLabel.frame = NSRect(x: 0, y: y - 14, width: w, height: 14)
         vLabel.alignment = .center
         contentView.addSubview(vLabel)
+        let updateButton = UpdateChecker.makeButton()
+        updateButton.frame = NSRect(x: w / 2 + 35, y: y - 17, width: 50, height: 20)
+        updateButton.isHidden = !UpdateChecker.shared.updateAvailable
+        contentView.addSubview(updateButton)
+        self.updateButton = updateButton
+        NotificationCenter.default.addObserver(self, selector: #selector(updateAvailabilityChanged), name: UpdateChecker.changedNotification, object: nil)
         y -= 22
 
         // ── Separator ──
@@ -350,6 +357,10 @@ class SettingsWindowController: NSWindowController, NSMenuDelegate {
     }
 
     // MARK: - Actions
+
+    @objc private func updateAvailabilityChanged() {
+        updateButton?.isHidden = !UpdateChecker.shared.updateAvailable
+    }
 
     private func updateProviderChecks() {
         let selected = Preferences.shared.enabledIPProviders

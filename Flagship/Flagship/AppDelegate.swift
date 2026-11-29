@@ -20,6 +20,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var ipMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
+        UpdateChecker.shared.start()
         // Create the status item with variable length initially
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         

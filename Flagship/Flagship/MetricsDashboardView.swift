@@ -11,6 +11,7 @@ final class MetricsDashboardView: NSView {
     /// Vertical space occupied by the tiles (cards + gap before the divider).
     private static let cardsBlockHeight: CGFloat = 232
     private let headerToggleRect = NSRect(x: 0, y: 0, width: 200, height: 30)
+    private let updateButton = UpdateChecker.makeButton()
 
     private var isCollapsed: Bool { Preferences.shared.liveActivityCollapsed }
     /// Shift applied to the "top processes" section when tiles are hidden.
@@ -23,12 +24,20 @@ final class MetricsDashboardView: NSView {
         self.history = history
         super.init(frame: NSRect(x: 0, y: 0, width: 364, height: Self.fullHeight))
         applyCollapsedLayout()
+        updateButton.frame = NSRect(x: 300, y: 7, width: 50, height: 20)
+        updateButton.isHidden = !UpdateChecker.shared.updateAvailable
+        addSubview(updateButton)
+        NotificationCenter.default.addObserver(self, selector: #selector(updateAvailabilityChanged), name: UpdateChecker.changedNotification, object: nil)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Live CPU, memory, temperature, network history and top active processes")
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    @objc private func updateAvailabilityChanged() {
+        updateButton.isHidden = !UpdateChecker.shared.updateAvailable
+    }
 
     private func applyCollapsedLayout() {
         let height = Self.fullHeight + sectionOffset
@@ -91,10 +100,6 @@ final class MetricsDashboardView: NSView {
         drawDisclosureTriangle(at: NSPoint(x: 14, y: 14), expanded: !isCollapsed)
         label("LIVE ACTIVITY", rect: NSRect(x: 28, y: 10, width: 186, height: 16),
               size: 10, weight: .semibold, color: .labelColor)
-        if !isCollapsed {
-            label("5 MIN", rect: NSRect(x: 290, y: 10, width: 60, height: 16), alignment: .right)
-        }
-
         if !isCollapsed {
             let cpuRect = NSRect(x: 10, y: 34, width: 167, height: 106)
             let ramRect = NSRect(x: 187, y: 34, width: 167, height: 106)
