@@ -1,5 +1,6 @@
 import Cocoa
 import Darwin
+import Security
 
 public enum ProcessCategory: Int, CaseIterable {
     case cpu = 0
@@ -82,9 +83,14 @@ final class ProcessMonitor {
         let mainKey: String
         let displayName: String
         let appPath: String?
+
+        static let system = ResolvedMeta(mainKey: "system:macos", displayName: "macOS System", appPath: "system:macos")
+        static let simulator = ResolvedMeta(mainKey: "runtime:coresimulator", displayName: "Simulator", appPath: "runtime:coresimulator")
+        static let unattributed = ResolvedMeta(mainKey: "legacy:unattributed", displayName: "Unattributed", appPath: nil)
     }
-    private var metaCache = [String: ResolvedMeta]()
     private var iconCache = [String: NSImage]()
+    private var associatedApps = [String: Set<String>]()
+    private var associationRefreshTime: TimeInterval = 0
 
     // Private libSystem API: load dynamically so older/future macOS versions can
     // keep using bundle/path grouping if the symbol is unavailable.
@@ -253,7 +259,7 @@ final class ProcessMonitor {
     }
 
     private func sampleRawCandidates() -> [RawCandidate] {
-        // All processes (including root daemons): their energy is attributed to "macOS System"
+        // Sample all processes, including agents and daemons.
         var pids = [pid_t](repeating: 0, count: 4096)
         let bytes = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, Int32(MemoryLayout<pid_t>.size * pids.count))
         guard bytes > 0 else { return [] }
@@ -261,6 +267,9 @@ final class ProcessMonitor {
         let now = Date.timeIntervalSinceReferenceDate
 
         updateBatteryDrain(now: now)
+        refreshAssociatedApps(now: now)
+        let processApps = runningAppPaths()
+        let coalitionApps = appsByCoalition(processApps)
 
         var candidates: [RawCandidate] = []
         candidates.reserveCapacity(count)
@@ -275,14 +284,17 @@ final class ProcessMonitor {
             var taskInfo = proc_taskallinfo()
             let size = Int32(MemoryLayout<proc_taskallinfo>.size)
             guard proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &taskInfo, size) > 0 else {
-                // Not inspectable (typically root daemons): count energy only, as macOS System
+                // Some processes expose energy without task information.
                 var ru = rusage_info_v6()
                 let res = proc_pid_rusage(pid, RUSAGE_INFO_V6, withUnsafeMutablePointer(to: &ru) {
                     UnsafeMutableRawPointer($0).assumingMemoryBound(to: rusage_info_t?.self)
                 })
                 if res == 0 && ru.ri_energy_nj > 0 {
                     if let prev = prevEnergyByPid[pid], ru.ri_energy_nj >= prev {
-                        addEnergy(Double(ru.ri_energy_nj - prev) / 1_000_000_000.0, key: "system:macos", now: now)
+                        let meta = resolveMeta(for: pid, appPaths: processApps, coalitionApps: coalitionApps)
+                        let key = meta.mainKey
+                        trackedAppsMeta[key] = TrackedAppMeta(name: meta.displayName, appPath: meta.appPath, primaryPid: pid)
+                        addEnergy(Double(ru.ri_energy_nj - prev) / 1_000_000_000.0, key: key, now: now)
                     }
                     prevEnergyByPid[pid] = ru.ri_energy_nj
                 }
@@ -322,7 +334,8 @@ final class ProcessMonitor {
             var hasEnergyNj = false
             var deltaJoules = 0.0
 
-            let meta = resolveMeta(for: pid)
+            let meta = resolveMeta(for: pid, parent: pid_t(taskInfo.pbsd.pbi_ppid),
+                                   appPaths: processApps, coalitionApps: coalitionApps)
             trackedAppsMeta[meta.mainKey] = TrackedAppMeta(name: meta.displayName, appPath: meta.appPath, primaryPid: pid)
 
             if rusageRes == 0 && rusage.ri_energy_nj > 0 {
@@ -345,9 +358,7 @@ final class ProcessMonitor {
             }
 
             if deltaJoules > 0.0 {
-                // Processes of other users (root daemons) belong to macOS System
-                let energyKey = taskInfo.pbsd.pbi_uid == getuid() ? meta.mainKey : "system:macos"
-                addEnergy(deltaJoules, key: energyKey, now: now)
+                addEnergy(deltaJoules, key: meta.mainKey, now: now)
             }
 
             candidates.append(RawCandidate(
@@ -572,7 +583,8 @@ final class ProcessMonitor {
             firstMinuteInWindow = min(firstMinuteInWindow, bucket.minuteIndex)
             windowDrainPercent += bucket.batteryDrainPercent
             for (appKey, joules) in bucket.joulesByApp {
-                appJoulesMap[appKey, default: 0.0] += joules
+                let displayKey = historicalGroup(for: appKey)?.mainKey ?? appKey
+                appJoulesMap[displayKey, default: 0.0] += joules
                 totalWindowJoules += joules
             }
         }
@@ -602,19 +614,22 @@ final class ProcessMonitor {
                 }
 
                 let isSystem = (appKey == "system:macos")
-                let liveItem = allAggregated.first { self.resolveMeta(for: $0.primaryPid).mainKey == appKey }
+                let liveItem = aggregated[appKey]
                 let meta = self.trackedAppsMeta[appKey]
 
                 let baseName: String
                 if isSystem {
                     baseName = "macOS System"
                 } else {
-                    let rawName = liveItem?.name ?? meta?.name ?? (appKey.starts(with: "pid:") ? "Process" : appKey)
+                    let fallbackName = appKey.hasPrefix("/") ? URL(fileURLWithPath: appKey).deletingPathExtension().lastPathComponent : appKey
+                    let groupName = historicalGroup(for: appKey)?.displayName
+                    let rawName = liveItem?.name ?? meta?.name ?? groupName ?? (appKey.starts(with: "pid:") ? "Process" : fallbackName)
                     let helperCount = liveItem?.helperCount ?? 1
                     baseName = helperCount > 1 ? "\(rawName) (\(helperCount))" : rawName
                 }
 
-                let appPath = isSystem ? "system:macos" : (liveItem?.appPath ?? meta?.appPath)
+                let savedAppPath = appKey.hasPrefix("/") && findRootAppBundle(in: appKey) == appKey ? appKey : nil
+                let appPath = liveItem?.appPath ?? meta?.appPath ?? historicalGroup(for: appKey)?.appPath ?? savedAppPath
                 let icon = self.cachedIcon(for: appPath)
                 let pid = liveItem?.primaryPid ?? meta?.primaryPid ?? 0
                 let helperCount = isSystem ? 1 : (liveItem?.helperCount ?? 1)
@@ -666,70 +681,194 @@ final class ProcessMonitor {
         return result
     }
 
-    private func resolveMeta(for pid: pid_t) -> ResolvedMeta {
-        // XPC services (WebKit, video decoders, etc.) are children of launchd,
-        // but macOS tracks the application responsible for each service.
-        // Resolve that owner before classifying a system executable as macOS.
-        if let ownerPID = responsiblePID?(pid), ownerPID > 1, ownerPID != pid,
-           let owner = NSRunningApplication(processIdentifier: ownerPID), !owner.isTerminated,
-           let appPath = owner.bundleURL.flatMap({ findRootAppBundle(in: $0.path) }),
-           !isSystemProcess(path: appPath, bundleId: owner.bundleIdentifier ?? "") {
-            let name = owner.localizedName ?? URL(fileURLWithPath: appPath).deletingPathExtension().lastPathComponent
-            return ResolvedMeta(mainKey: appPath, displayName: name, appPath: appPath)
+    private func executablePath(for pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(cString: buffer)
+    }
+
+    private func appMeta(at path: String) -> ResolvedMeta {
+        ResolvedMeta(mainKey: path, displayName: appName(at: path), appPath: path)
+    }
+
+    private func parentPID(of pid: pid_t) -> pid_t? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return pid_t(info.pbi_ppid)
+    }
+
+    private struct ResourceCoalitions {
+        private static let infoFlavor: Int32 = 20 // PROC_PIDCOALITIONINFO
+        let resource: UInt64
+        let jetsam: UInt64
+
+        init?(pid: pid_t) {
+            // XNU's PROC_PIDCOALITIONINFO contains two IDs and three reserved UInt64s.
+            var info = [UInt64](repeating: 0, count: 5)
+            let size = Int32(info.count * MemoryLayout<UInt64>.stride)
+            guard proc_pidinfo(pid, Self.infoFlavor, 0, &info, size) == size else { return nil }
+            resource = info[0]
+            jetsam = info[1]
+        }
+    }
+
+    private func runningAppPaths() -> [pid_t: String] {
+        var result = [pid_t: String]()
+        for app in NSWorkspace.shared.runningApplications {
+            guard let path = app.bundleURL?.path,
+                  let bundle = applicationBundle(in: path) else { continue }
+            result[app.processIdentifier] = bundle
+        }
+        return result
+    }
+
+    private func appsByCoalition(_ appPaths: [pid_t: String]) -> [UInt64: Set<String>] {
+        var result = [UInt64: Set<String>]()
+        for (pid, path) in appPaths {
+            guard let groups = ResourceCoalitions(pid: pid) else { continue }
+            for id in [groups.resource, groups.jetsam] where id > 1 {
+                result[id, default: []].insert(path)
+            }
+        }
+        return result
+    }
+
+    private func resolveMeta(for pid: pid_t, parent: pid_t? = nil, appPaths: [pid_t: String],
+                             coalitionApps: [UInt64: Set<String>]) -> ResolvedMeta {
+        let path = executablePath(for: pid)
+        if let path = path, isSimulatorPath(path) { return .simulator }
+        if let app = path.flatMap(applicationBundle(in:)) ?? appPaths[pid] {
+            return appMeta(at: app)
+        }
+        if let path = path, let owners = associatedApps[URL(fileURLWithPath: path).resolvingSymlinksInPath().path] {
+            if owners.count == 1, let app = owners.first {
+                return appMeta(at: app)
+            }
+            return standaloneMeta(for: pid, path: path)
         }
 
-        // No API, self-responsible process, or no live application owner:
-        // preserve the existing bundle/path classification. Ownership is not
-        // cached by executable path, since shared services have many clients.
-        if let app = NSRunningApplication(processIdentifier: pid) {
-            let bundleId = app.bundleIdentifier ?? ""
-            let name = app.localizedName ?? app.bundleIdentifier ?? "App \(pid)"
-            let appPath = app.bundleURL.flatMap { findRootAppBundle(in: $0.path) }
-
-            // Internal system daemons without app bundle in user applications
-            let fullPath = app.bundleURL?.path ?? ""
-            if isSystemProcess(path: fullPath, bundleId: bundleId) {
-                return ResolvedMeta(mainKey: "system:macos", displayName: "macOS System", appPath: "system:macos")
+        // A coalition can link an extension to its application even when the
+        // extension's responsible PID is itself and launchd is its parent.
+        if let groups = ResourceCoalitions(pid: pid) {
+            for id in [groups.resource, groups.jetsam] {
+                guard let apps = coalitionApps[id] else { continue }
+                if apps.count == 1, let app = apps.first { return appMeta(at: app) }
+                return standaloneMeta(for: pid, path: path)
             }
-
-            let mainKey = appPath ?? (!bundleId.isEmpty ? "bundle:\(bundleId)" : "pid:\(pid)")
-            return ResolvedMeta(mainKey: mainKey, displayName: name, appPath: appPath)
         }
 
-        var pathBuffer = [CChar](repeating: 0, count: 4096)
-        if proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count)) > 0 {
-            let path = String(cString: pathBuffer)
-
-            if isSystemProcess(path: path, bundleId: "") {
-                return ResolvedMeta(mainKey: "system:macos", displayName: "macOS System", appPath: "system:macos")
-            }
-
-            if let rootApp = findRootAppBundle(in: path) {
-                if let cached = metaCache[rootApp] {
-                    return cached
+        // XPC services are often children of launchd. Follow both the responsible
+        // process and the parent chain, but never cross the host launchd boundary.
+        var pending = [pid]
+        var visited = Set<pid_t>()
+        var index = 0
+        while index < pending.count && index < 64 {
+            let current = pending[index]
+            index += 1
+            guard current > 1, visited.insert(current).inserted else { continue }
+            if current != pid {
+                let ownerPath = executablePath(for: current)
+                if let path = ownerPath, isSimulatorPath(path) { return .simulator }
+                if let app = ownerPath.flatMap(applicationBundle(in:)) ?? appPaths[current] {
+                    return appMeta(at: app)
                 }
-                let url = URL(fileURLWithPath: rootApp)
-                let name = url.deletingPathExtension().lastPathComponent
-                let meta = ResolvedMeta(mainKey: rootApp, displayName: name, appPath: rootApp)
-                if metaCache.count < 150 {
-                    metaCache[rootApp] = meta
-                }
-                return meta
             }
-
-            if let cached = metaCache[path] {
-                return cached
+            if let owner = responsiblePID?(current), owner > 1, owner != current {
+                pending.append(owner)
             }
-            let url = URL(fileURLWithPath: path)
-            let name = url.lastPathComponent
-            let meta = ResolvedMeta(mainKey: path, displayName: name, appPath: nil)
-            if metaCache.count < 150 {
-                metaCache[path] = meta
+            let parent = (current == pid ? parent : nil) ?? parentPID(of: current)
+            if let parent = parent, parent > 1, parent != current {
+                pending.append(parent)
             }
-            return meta
         }
 
+        return standaloneMeta(for: pid, path: path)
+    }
+
+    private func standaloneMeta(for pid: pid_t, path: String?) -> ResolvedMeta {
+        if let path = path {
+            if isSystemServicePath(path) { return .system }
+            return ResolvedMeta(mainKey: path, displayName: URL(fileURLWithPath: path).lastPathComponent, appPath: nil)
+        }
         return ResolvedMeta(mainKey: "pid:\(pid)", displayName: "PID \(pid)", appPath: nil)
+    }
+
+    private func isSimulatorPath(_ path: String) -> Bool {
+        path.contains(".simruntime/Contents/Resources/RuntimeRoot/")
+            || path.contains("/Library/Developer/CoreSimulator/Devices/")
+            || path.contains("/Library/Developer/XCTestDevices/")
+            || path.hasPrefix("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/")
+            || path.contains("/Contents/Developer/Library/PrivateFrameworks/CoreSimulator.framework/")
+    }
+
+    private func isSystemServicePath(_ path: String) -> Bool {
+        path.hasPrefix("/System/Library/")
+            || (path.hasPrefix("/System/Volumes/Preboot/Cryptexes/OS/") && path.contains("/System/Library/"))
+            || path.hasPrefix("/usr/libexec/")
+            || path.hasPrefix("/usr/sbin/")
+            || path.hasPrefix("/Library/Apple/")
+    }
+
+    private func historicalGroup(for key: String) -> ResolvedMeta? {
+        if key == ResolvedMeta.simulator.mainKey || isSimulatorPath(key) { return .simulator }
+        if key == ResolvedMeta.system.mainKey || isSystemServicePath(key) { return .system }
+        if key == ResolvedMeta.unattributed.mainKey || key == "/private/var/run/com.app" { return .unattributed }
+        return nil
+    }
+
+    private func applicationBundle(in path: String) -> String? {
+        guard !isSystemServicePath(path), !isSimulatorPath(path) else { return nil }
+        return findRootAppBundle(in: path)
+    }
+
+    // Legacy launchd jobs can declare the app they belong to. A matching team
+    // signature is required, as in the system Login Items association.
+    private func refreshAssociatedApps(now: TimeInterval) {
+        guard now - associationRefreshTime >= 60 else { return }
+        associationRefreshTime = now
+        let directories = [
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents"),
+            URL(fileURLWithPath: "/Library/LaunchAgents"),
+            URL(fileURLWithPath: "/Library/LaunchDaemons")
+        ]
+        var result = [String: Set<String>]()
+        var ambiguousExecutables = Set<String>()
+        for directory in directories {
+            guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { continue }
+            for file in files where file.pathExtension == "plist" {
+                guard let data = try? Data(contentsOf: file),
+                      let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
+                      let identifiers = plist["AssociatedBundleIdentifiers"] as? [String],
+                      let program = (plist["Program"] as? String) ?? (plist["ProgramArguments"] as? [String])?.first,
+                      program.hasPrefix("/") else { continue }
+                let executable = URL(fileURLWithPath: program).resolvingSymlinksInPath()
+                if identifiers.count != 1 {
+                    ambiguousExecutables.insert(executable.path)
+                    continue
+                }
+                guard let executableTeam = signingTeam(at: executable) else { continue }
+                for identifier in identifiers {
+                    guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier),
+                          signingTeam(at: app) == executableTeam else { continue }
+                    result[executable.path, default: []].insert(app.standardizedFileURL.path)
+                }
+            }
+        }
+        for executable in ambiguousExecutables {
+            result[executable] = []
+        }
+        associatedApps = result
+    }
+
+    private func signingTeam(at url: URL) -> String? {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code = code,
+              SecStaticCodeCheckValidity(code, [], nil) == errSecSuccess else { return nil }
+        var information: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &information) == errSecSuccess,
+              let info = information as? [String: Any] else { return nil }
+        return info[kSecCodeInfoTeamIdentifier as String] as? String
     }
 
     private lazy var batteryJoulesPerPercent: Double = {
@@ -758,29 +897,37 @@ final class ProcessMonitor {
         return 1878.0
     }
 
-    private func isSystemProcess(path: String, bundleId: String) -> Bool {
-        // Any process inside /Applications or user directories or package managers is user software
-        if path.contains("/Applications/") || path.contains("/Users/") || path.contains("/opt/homebrew/") || path.contains("/usr/local/") {
-            return false
+    private func findRootAppBundle(in path: String) -> String? {
+        var current = URL(fileURLWithPath: "/", isDirectory: true)
+        var app: String?
+        for component in URL(fileURLWithPath: path).pathComponents.dropFirst() {
+            let parent = current
+            current.appendPathComponent(component)
+            let name = component.lowercased()
+            // A running app may have been renamed by its updater (e.g. Foo.app.old).
+            guard name.hasSuffix(".app") || name.contains(".app."),
+                  let bundle = Bundle(url: current),
+                  bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String == "APPL" else { continue }
+            if app == nil || parent.lastPathComponent == "Applications" {
+                app = current.path
+            }
         }
-        // Apple system daemons, core services, and private frameworks
-        if path.hasPrefix("/System/") || path.hasPrefix("/usr/libexec/") || path.hasPrefix("/usr/sbin/") || path.hasPrefix("/Library/Apple/") {
-            return true
-        }
-        if bundleId.hasPrefix("com.apple.") && !path.contains(".app") {
-            return true
-        }
-        return false
+        return app
     }
 
-    private func findRootAppBundle(in path: String) -> String? {
-        guard let range = path.range(of: ".app") else { return nil }
-        return String(path[..<range.upperBound])
+    private func appName(at path: String) -> String {
+        let bundle = Bundle(path: path)
+        return bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+            ?? bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String
+            ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
     }
 
     private func cachedIcon(for appPath: String?) -> NSImage? {
         guard let appPath = appPath else {
             return defaultCliIcon()
+        }
+        if appPath == ResolvedMeta.simulator.appPath {
+            return NSImage(systemSymbolName: "iphone", accessibilityDescription: "Simulator")
         }
         if appPath == "system:macos" {
             if let icon = iconCache["system:macos"] {
