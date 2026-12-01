@@ -94,9 +94,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Setup network change detector (uses SCDynamicStore + NWPathMonitor + interface polling)
         // to reliably detect VPN connections/disconnections from any VPN app
         networkChangeDetector = NetworkChangeDetector()
-        networkChangeDetector.onNetworkChange = { [weak self] in
+        networkChangeDetector.onNetworkChange = { [weak self] didWake in
             // Fetch immediately on network change for instant flag update
             self?.ipFetcher.fetchWithRetry()
+            if didWake { UpdateChecker.shared.check(afterWake: true) }
         }
         networkChangeDetector.start()
         

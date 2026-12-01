@@ -13,8 +13,8 @@ import Network
 ///
 class NetworkChangeDetector {
     
-    /// Called on the main thread whenever a network change is detected.
-    var onNetworkChange: (() -> Void)?
+    /// Called on the main thread with whether the coalesced events include a system wake.
+    var onNetworkChange: ((_ didWake: Bool) -> Void)?
     
     private var pathMonitor: NWPathMonitor?
     private var interfacePollTimer: Timer?
@@ -24,6 +24,7 @@ class NetworkChangeDetector {
     // Debounce: coalesce rapid network state events into a single notification
     private var debounceWorkItem: DispatchWorkItem?
     private let debounceInterval: TimeInterval = 0.8
+    private var pendingWake = false
     
     // SCDynamicStore for network change detection
     private var dynamicStore: SCDynamicStore?
@@ -35,7 +36,7 @@ class NetworkChangeDetector {
         setupInterfacePolling()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.fireChangeEvent()
+                self?.fireChangeEvent(didWake: true)
             }
         
         // Capture initial interface snapshot
@@ -60,6 +61,7 @@ class NetworkChangeDetector {
         
         debounceWorkItem?.cancel()
         debounceWorkItem = nil
+        pendingWake = false
     }
     
     // MARK: - Method 1: SCDynamicStore (Darwin network change notifications)
@@ -172,16 +174,19 @@ class NetworkChangeDetector {
     
     // MARK: - Debounced event firing
     
-    private func fireChangeEvent() {
+    private func fireChangeEvent(didWake: Bool = false) {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             
+            self.pendingWake = self.pendingWake || didWake
             self.debounceWorkItem?.cancel()
             let workItem = DispatchWorkItem { [weak self] in
                 guard let self = self else { return }
                 // Update interface snapshot
                 self.lastInterfaceSet = self.currentInterfaces()
-                self.onNetworkChange?()
+                let didWake = self.pendingWake
+                self.pendingWake = false
+                self.onNetworkChange?(didWake)
             }
             self.debounceWorkItem = workItem
             DispatchQueue.main.asyncAfter(deadline: .now() + self.debounceInterval, execute: workItem)

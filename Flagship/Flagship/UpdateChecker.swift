@@ -13,6 +13,7 @@ final class UpdateChecker: NSObject {
     }()
     private var timer: Timer?
     private var checking = false
+    private var retryAfterWake = false
 
     var updateAvailable: Bool {
         guard let latest = UserDefaults.standard.string(forKey: latestVersionKey),
@@ -42,27 +43,37 @@ final class UpdateChecker: NSObject {
         self.timer = timer
     }
 
-    private func check() {
-        guard !checking else { return }
+    func check(afterWake: Bool = false) {
+        guard !checking else {
+            retryAfterWake = retryAfterWake || afterWake
+            return
+        }
         checking = true
         let endpoint = URL(string: "https://bendygo.github.io/PingCountryURL/url.json")!
         fetch(endpoint) { [weak self] data in
             guard let self = self else { return }
             guard let data = data, let response = try? JSONDecoder().decode(Endpoint.self, from: data),
                   let url = URL(string: response.url), url.scheme?.lowercased() == "https", url.host != nil else {
-                DispatchQueue.main.async { self.checking = false }
+                DispatchQueue.main.async { self.finishCheck(version: nil) }
                 return
             }
             self.fetch(url) { data in
                 let version = data.flatMap { try? JSONDecoder().decode(Version.self, from: $0).version }
-                DispatchQueue.main.async {
-                    self.checking = false
-                    guard let version = version, Self.parts(version) != nil else { return }
-                    UserDefaults.standard.set(version, forKey: self.latestVersionKey)
-                    NotificationCenter.default.post(name: Self.changedNotification, object: self)
-                }
+                DispatchQueue.main.async { self.finishCheck(version: version) }
             }
         }
+    }
+
+    private func finishCheck(version: String?) {
+        checking = false
+        let shouldRetry = retryAfterWake
+        retryAfterWake = false
+        guard let version = version, Self.parts(version) != nil else {
+            if shouldRetry { check() }
+            return
+        }
+        UserDefaults.standard.set(version, forKey: latestVersionKey)
+        NotificationCenter.default.post(name: Self.changedNotification, object: self)
     }
 
     private func fetch(_ url: URL, completion: @escaping (Data?) -> Void) {
