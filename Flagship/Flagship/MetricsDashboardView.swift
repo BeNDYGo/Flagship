@@ -162,7 +162,7 @@ final class MetricsDashboardView: NSView {
             }
             let percent = max(0, min(100, Int((Double(current) / Double(maxCap) * 100.0).rounded())))
             let onACPower = (desc[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
-            let isLowBattery = IOPSGetBatteryWarningLevel() != kIOPSLowBatteryWarningNone || (!onACPower && percent <= 10)
+            let isLowBattery = IOPSGetBatteryWarningLevel() != kIOPSLowBatteryWarningNone || (!onACPower && percent <= 20)
             return BatteryStatus(percent: percent, isLowBattery: isLowBattery)
         }
         return nil
