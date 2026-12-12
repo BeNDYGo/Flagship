@@ -65,6 +65,9 @@
 > xattr -cr /Applications/Flagship.app
 > ```
 > 2) Or go to **System Settings** → **Privacy & Security** → scroll down to the **Security** section and click **Open Anyway**.
+>
+> <img src="Screenshot5.png" width="420" alt="Open Anyway in Privacy & Security" />
+>
 > 3) On older macOS versions: right-click (or Control-click) `Flagship.app` in Finder and select **Open**.
 
 ---
