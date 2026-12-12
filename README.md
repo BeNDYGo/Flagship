@@ -3,13 +3,12 @@
   <h1>Flagship</h1>
 
   <p>
-    <a href="https://github.com/BeNDYGo/Flagship/releases"><img src="https://img.shields.io/badge/version-1.3.3-007AFF?style=flat-square" alt="Version"></a>
+    <a href="https://github.com/BeNDYGo/Flagship/releases"><img src="https://img.shields.io/badge/version-1.3.4-007AFF?style=flat-square" alt="Version"></a>
     <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/macOS-13.0%2B-black?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+"></a>
     <img src="https://img.shields.io/badge/arch-Universal%20(arm64%20|%20x86__64)-2ea44f?style=flat-square" alt="Universal Binary">
     <a href="https://swift.org"><img src="https://img.shields.io/badge/Swift-Native-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License: MIT"></a>
-    <a href="https://github.com/USER/REPO"><img src="https://img.shields.io/github/stars/BeNDYGo/Flagship?style=social" alt="GitHub stars">
-</a>
+    <a href="https://github.com/BeNDYGo/Flagship"><img src="https://img.shields.io/github/stars/BeNDYGo/Flagship?style=social" alt="GitHub stars"></a>
   </p>
 
   <p>
@@ -34,12 +33,13 @@
 ## Key Features
 
 - **Compact menu bar indicator**: Two-line display showing current upload and download speeds, country flag / external IP, CPU load, used RAM (with optional Swap inclusion), and temperature.
-- **Pop-up metrics dashboard**: 5-minute historical sparkline graphs for each metric (CPU, RAM, temperature, and combined network graph).
+- **Pop-up metrics dashboard**: 5-minute historical sparkline graphs for each metric (CPU, RAM, temperature, and combined network graph), plus a live battery percentage indicator in the header (color-coded for normal, Low Power Mode, and low battery).
 - **Collapsible Live Activity tiles**: One-click collapsible graph section to instantly switch into a compact process monitor view.
-- **Top processes and battery drain tracking**: Monitor resource-intensive applications by CPU, RAM, and Energy. The **Energy** tab with **Since Unplug** mode calculates battery discharge percentage per app since disconnection from power, grouping background macOS system daemons.
+- **Top processes and battery drain tracking**: Scrollable top-10 process list (with smooth edge fade) across CPU, RAM, and Energy tabs. The **Energy** tab with **Since Unplug** mode calculates battery discharge percentage per app since disconnection from power, grouping background macOS system daemons.
 - **Country flag and external IP lookup**: Automatic geolocation detection with country flag display, reacting instantly to network and VPN changes.
-- **Dynamic load coloring**: Configurable color-coded metrics based on load level (green, yellow, red) supporting both light and dark macOS appearance modes.
-- **Flexible customization**: Hide unwanted metrics, pin monitoring to a specific network interface, configure CPU Temp Smoothing, highlight thermal bursts, and select Geo-IP providers.
+- **Dynamic load coloring**: Configurable color-coded metrics based on load level and macOS Memory Pressure (green, yellow/orange, red), supporting both light and dark macOS appearance modes.
+- **Flexible customization**: Hide any menu bar metric (including network speed), pin monitoring to a specific network interface, configure CPU Temp Smoothing, highlight thermal bursts, and select Geo-IP providers.
+- **Update notifications**: Checks for new releases automatically (hourly and after waking from sleep) and shows a subtle `update` link in the dashboard and Settings when a newer version is available.
 - **Minimal resource footprint**: Native Swift/AppKit application querying SMC sensors and Mach kernel statistics directly without external dependencies.
 
 ---
@@ -98,16 +98,17 @@ To build the application yourself, you will need Xcode Command Line Tools.
 ## Technical Details and Architecture
 
 1. **Menu bar typography and layout**: Uses a fixed 9.5 pt regular font (`monospacedDigitSystemFont`) to avoid indicator jitter when digits change. Automatic narrowing is disabled — reserved width remains consistent even when numbers drop to single digits or zeros. Remaining metrics are automatically centered when others are hidden.
-2. **Color thresholds (Color System Metrics)**: When enabled, colors are assigned based on thresholds: CPU is normal up to 50%, orange from 50%, red from 80%; RAM is normal up to 70%, warning from 70%, critical from 90%; CPU temperature is normal up to 70°C, warning from 70°C, critical from 90°C. Palette is dynamically adjusted for contrast across light and dark themes. Network speeds always maintain the system monochrome menu bar color.
+2. **Color thresholds (Color System Metrics)**: When enabled, colors are assigned as follows: CPU is green up to 50%, orange from 50%, red from 80%; RAM follows native macOS Memory Pressure levels (`normal` → green, `warning` → yellow, `critical` → red); CPU temperature is green up to 70°C, orange from 70°C, red from 90°C. The dashboard header battery percentage is green normally, yellow in macOS Low Power Mode, and red when on battery at ≤ 20% or during a system low-battery warning. Palette is dynamically adjusted for contrast across light and dark themes. Network speeds always maintain the system monochrome menu bar color.
 3. **Background resource sampling**: All polling runs once per second on a dedicated serial background queue `flagship.system` (`qos: .utility`), never blocking the main UI thread.
 4. **RAM and Swap measurement formula**: Used memory is calculated as `active + wired + compressed` from `host_statistics64` (1 GB = 1024³ bytes). The *Add Swap to Menu Bar Memory* setting reads active swapfile usage via `sysctl` (`vm.swapusage`).
 5. **CPU temperature sampling and smoothing**: Read directly through IOKit from the `AppleSMC` driver. Features a moving average filter (CPU Temp Smoothing up to 60 seconds) to mitigate short thermal spikes, alongside a Highlight Thermal Bursts indicator.
-6. **Process and Energy tracking**: Aggregates CPU load, physical RAM allocation, and power drain deltas using IOKit (`IOPMPowerSource`). In *Since Unplug* mode, app energy consumption is tracked against total battery drain. Helper processes, including system WebKit and video services, are grouped with their responsible application using the dynamically loaded private macOS API `responsibility_get_pid_responsible_for_pid`. No additional user permission is required; if the API or application owner is unavailable, grouping falls back to bundle and executable paths. Remaining macOS system daemons are consolidated under the unified `macOS System` item. Previously recorded energy history retains its original attribution.
+6. **Process and Energy tracking**: Aggregates CPU load, physical RAM allocation, and power drain deltas using IOKit (`IOPMPowerSource`), displaying a scrollable top-10 list per category with edge fading. In *Since Unplug* mode, app energy consumption is tracked against total battery drain. Helper processes, including system WebKit and video services, are grouped with their responsible application using the dynamically loaded private macOS API `responsibility_get_pid_responsible_for_pid`. No additional user permission is required; if the API or application owner is unavailable, grouping falls back to bundle and executable paths. Remaining macOS system daemons are consolidated under the unified `macOS System` item. Previously recorded energy history retains its original attribution.
 7. **Network accounting and VPN handling**: In Auto mode, the monitor tallies only physical adapters (`en*`, `pdp_ip*`). Virtual tunnel interfaces (`utun*`) are excluded from the total to prevent double-counting traffic already routed through the physical adapter. When an interface is locked manually to a specific `utun*`, only that tunnel's traffic is counted.
 8. **Speed measurement accuracy**: Speeds are calculated using the byte delta divided by actual elapsed astronomical time (`uptimeNanoseconds`), rather than assuming a precise 1.000-second timer interval. When a new interface appears, a baseline snapshot is taken first to prevent artificial speed spikes. If a locked interface disconnects, speed immediately drops to zero.
 9. **Network change detection**: Combines `SCDynamicStore` notifications (global IPv4/IPv6 routing shifts, service state, link changes), `NWPathMonitor`, 1-second address polling, and system wake events (`didWakeNotification`).
 10. **Geo-IP failover and rate limits**: On network change, an immediate lookup is fired, followed by verification retries after 1 and 3 seconds to catch delayed VPN routing. Five providers are supported (`ip-api.com`, `ipapi.co`, `api.country.is`, `ipinfo.io`, `ipwho.is`), handling HTTP 429 and `Retry-After` headers gracefully. A white flag 🏳️ is displayed while checking or when services are unreachable.
 11. **Data persistence and history**: The 5-minute historical graph data is stored strictly in volatile RAM and is reset upon app restart. Settings are saved under the isolated bundle domain `local.flagship.app` without conflicting with other tools.
+12. **Version and update checks**: `UpdateChecker` performs lightweight background checks once per hour and after macOS wake (`didWakeNotification`), comparing against the current app version. No files are downloaded automatically; when a newer release exists, an `update` link opens the GitHub Releases page.
 
 ---
 
