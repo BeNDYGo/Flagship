@@ -1,15 +1,32 @@
 import Cocoa
+import IOKit.ps
 
 final class MetricsDashboardView: NSView {
     let history: MetricsHistory
-    var isMenuOpen = false
+    var isMenuOpen = false {
+        didSet {
+            if isMenuOpen {
+                refreshBatteryStatus()
+            }
+        }
+    }
     override var isFlipped: Bool { true }
+
+    private struct BatteryStatus: Equatable {
+        let percent: Int
+        let isLowBattery: Bool
+    }
 
     private var topProcesses: TopProcessesSnapshot?
     private var selectedCategory: ProcessCategory = .energy
+    private var batteryStatus: BatteryStatus?
     private static let fullHeight: CGFloat = 408
     /// Vertical space occupied by the tiles (cards + gap before the divider).
     private static let cardsBlockHeight: CGFloat = 232
+    private static let headerRightX: CGFloat = 350
+    private static let headerUpdateGap: CGFloat = 8
+    /// Exact yellow used by the macOS status bar battery indicator in Low Power Mode.
+    private static let lowPowerYellow = NSColor(srgbRed: 1.0, green: 220.0 / 255.0, blue: 0.0, alpha: 1.0)
     private let headerToggleRect = NSRect(x: 0, y: 0, width: 200, height: 30)
     private let updateButton = UpdateChecker.makeButton()
 
@@ -24,10 +41,12 @@ final class MetricsDashboardView: NSView {
         self.history = history
         super.init(frame: NSRect(x: 0, y: 0, width: 364, height: Self.fullHeight))
         applyCollapsedLayout()
-        updateButton.frame = NSRect(x: 300, y: 7, width: 50, height: 20)
+        batteryStatus = Self.readBatteryStatus()
         updateButton.isHidden = !UpdateChecker.shared.updateAvailable
         addSubview(updateButton)
+        layoutHeaderRightItems()
         NotificationCenter.default.addObserver(self, selector: #selector(updateAvailabilityChanged), name: UpdateChecker.changedNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(powerStateChanged), name: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Live CPU, memory, temperature, network history and top active processes")
@@ -37,6 +56,57 @@ final class MetricsDashboardView: NSView {
 
     @objc private func updateAvailabilityChanged() {
         updateButton.isHidden = !UpdateChecker.shared.updateAvailable
+        layoutHeaderRightItems()
+    }
+
+    @objc private func powerStateChanged() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.isMenuOpen else { return }
+            self.needsDisplay = true
+        }
+    }
+
+    private static func readBatteryStatus() -> BatteryStatus? {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else {
+            return nil
+        }
+        for ps in list {
+            guard let desc = IOPSGetPowerSourceDescription(info, ps)?.takeUnretainedValue() as? [String: Any],
+                  (desc[kIOPSTypeKey] as? String) == kIOPSInternalBatteryType,
+                  let current = desc[kIOPSCurrentCapacityKey] as? Int,
+                  let maxCap = desc[kIOPSMaxCapacityKey] as? Int, maxCap > 0 else {
+                continue
+            }
+            let percent = max(0, min(100, Int((Double(current) / Double(maxCap) * 100.0).rounded())))
+            let onACPower = (desc[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
+            let isLowBattery = IOPSGetBatteryWarningLevel() != kIOPSLowBatteryWarningNone || (!onACPower && percent <= 10)
+            return BatteryStatus(percent: percent, isLowBattery: isLowBattery)
+        }
+        return nil
+    }
+
+    private func batteryTextWidth(for percent: Int?) -> CGFloat {
+        guard let percent = percent else { return 0 }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+        return ceil(("\(percent)%" as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    private func layoutHeaderRightItems() {
+        let updateWidth = ceil(updateButton.fittingSize.width)
+        let batteryWidth = batteryTextWidth(for: batteryStatus?.percent)
+        let updateX = batteryWidth > 0
+            ? Self.headerRightX - batteryWidth - Self.headerUpdateGap - updateWidth
+            : Self.headerRightX - updateWidth
+        updateButton.frame = NSRect(x: updateX, y: 7, width: updateWidth, height: 20)
+    }
+
+    private func refreshBatteryStatus() {
+        let latest = Self.readBatteryStatus()
+        if latest != batteryStatus {
+            batteryStatus = latest
+            layoutHeaderRightItems()
+        }
     }
 
     private func applyCollapsedLayout() {
@@ -72,7 +142,10 @@ final class MetricsDashboardView: NSView {
     }
 
     func refresh() {
-        if isMenuOpen { needsDisplay = true }
+        if isMenuOpen {
+            refreshBatteryStatus()
+            needsDisplay = true
+        }
     }
 
     private func label(_ text: String, rect: NSRect, size: CGFloat = 10,
@@ -100,6 +173,21 @@ final class MetricsDashboardView: NSView {
         drawDisclosureTriangle(at: NSPoint(x: 14, y: 14), expanded: !isCollapsed)
         label("LIVE ACTIVITY", rect: NSRect(x: 28, y: 10, width: 186, height: 16),
               size: 10, weight: .semibold, color: .labelColor)
+        if let battery = batteryStatus {
+            let batteryText = "\(battery.percent)%"
+            let batteryWidth = batteryTextWidth(for: battery.percent)
+            let batteryColor: NSColor
+            if ProcessInfo.processInfo.isLowPowerModeEnabled {
+                batteryColor = Self.lowPowerYellow
+            } else if battery.isLowBattery {
+                batteryColor = .systemRed
+            } else {
+                batteryColor = .systemGreen
+            }
+            label(batteryText,
+                  rect: NSRect(x: Self.headerRightX - batteryWidth, y: 10, width: batteryWidth, height: 16),
+                  size: 10, weight: .semibold, color: batteryColor, alignment: .right)
+        }
         if !isCollapsed {
             let cpuRect = NSRect(x: 10, y: 34, width: 167, height: 106)
             let ramRect = NSRect(x: 187, y: 34, width: 167, height: 106)
