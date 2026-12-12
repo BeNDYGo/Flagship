@@ -49,6 +49,7 @@ public struct TopProcessesSnapshot {
 }
 
 final class ProcessMonitor {
+    private static let topProcessLimit = 10
     var onUpdate: ((TopProcessesSnapshot) -> Void)?
 
     private let queue = DispatchQueue(label: "flagship.process-monitor", qos: .utility)
@@ -494,10 +495,10 @@ final class ProcessMonitor {
 
         let allAggregated = Array(aggregated.values)
 
-        // Top 5 CPU
+        // Top 10 CPU
         let topCpu = allAggregated
             .sorted { $0.normalizedCpuPercent > $1.normalizedCpuPercent }
-            .prefix(5)
+            .prefix(Self.topProcessLimit)
             .map { item -> ProcessDisplayItem in
                 let fraction = min(1.0, max(0.01, item.normalizedCpuPercent / 100.0))
                 let text = String(format: "%.1f%%", item.normalizedCpuPercent)
@@ -524,10 +525,10 @@ final class ProcessMonitor {
                 )
             }
 
-        // Top 5 RAM
+        // Top 10 RAM
         let topRam = allAggregated
             .sorted { $0.memoryBytes > $1.memoryBytes }
-            .prefix(5)
+            .prefix(Self.topProcessLimit)
             .map { item -> ProcessDisplayItem in
                 let fraction = min(1.0, max(0.01, Double(item.memoryBytes) / self.totalRamBytes))
                 let text: String
@@ -561,7 +562,7 @@ final class ProcessMonitor {
                 )
             }
 
-        // Top 5 Energy: accumulated share (% of total energy) over the selected window (30m ... 10h)
+        // Top 10 Energy: accumulated share (% of total energy) over the selected window (30m ... 10h)
         let windowSeconds = Preferences.shared.energyAveragingWindow
         let windowMinutes = max(1, Int64(ceil(Double(windowSeconds) / 60.0)))
         let currentMinute = Int64(Date.timeIntervalSinceReferenceDate / 60.0)
@@ -600,7 +601,7 @@ final class ProcessMonitor {
             // Effective observed duration (the app may have run for less than the window), at least 5 min
             let observedHours = Double(max(5, min(effectiveWindowMinutes, currentMinute - firstMinuteInWindow + 1))) / 60.0
             let scale = windowDrainPercent > 0 ? windowDrainPercent / totalWindowJoules : 1.0 / batteryJoulesPerPercent
-            topEnergy = sortedEnergyApps.prefix(5).map { (appKey, joules) in
+            topEnergy = sortedEnergyApps.prefix(Self.topProcessLimit).map { (appKey, joules) in
                 let batteryPoints = joules * scale
                 // Gauge = share of total battery drain in the window (not relative to the leader)
                 let fraction = min(1.0, max(0.02, joules / max(0.0001, totalWindowJoules)))
@@ -652,7 +653,7 @@ final class ProcessMonitor {
             // Warm-up / initial launch: show active apps with 0% until deltas accumulate
             topEnergy = allAggregated
                 .sorted { $0.normalizedCpuPercent > $1.normalizedCpuPercent }
-                .prefix(5)
+                .prefix(Self.topProcessLimit)
                 .map { item in
                     let name = (item.appPath == "system:macos" || item.name == "macOS System") ? "macOS System" : item.name
                     return ProcessDisplayItem(

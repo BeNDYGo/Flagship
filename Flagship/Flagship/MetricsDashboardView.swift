@@ -6,7 +6,12 @@ final class MetricsDashboardView: NSView {
     var isMenuOpen = false {
         didSet {
             if isMenuOpen {
+                processScrollOffset = 0
                 refreshBatteryStatus()
+                installScrollMonitor()
+            } else {
+                processScrollOffset = 0
+                removeScrollMonitor()
             }
         }
     }
@@ -20,9 +25,17 @@ final class MetricsDashboardView: NSView {
     private var topProcesses: TopProcessesSnapshot?
     private var selectedCategory: ProcessCategory = .energy
     private var batteryStatus: BatteryStatus?
+    private var processScrollOffset: CGFloat = 0
+    private var scrollMonitor: Any?
+    private var lastScrollEventTimestamp: TimeInterval = -1
     private static let fullHeight: CGFloat = 408
     /// Vertical space occupied by the tiles (cards + gap before the divider).
     private static let cardsBlockHeight: CGFloat = 232
+    private static let processListTopY: CGFloat = 300
+    private static let processRowHeight: CGFloat = 21
+    private static let processListHeight: CGFloat = 105
+    private static let processEdgeFadeHeight: CGFloat = 24
+    private static let nonPreciseScrollLineStep: CGFloat = 14
     private static let headerRightX: CGFloat = 350
     private static let headerUpdateGap: CGFloat = 8
     /// Exact yellow used by the macOS status bar battery indicator in Low Power Mode.
@@ -35,6 +48,24 @@ final class MetricsDashboardView: NSView {
     private var sectionOffset: CGFloat { isCollapsed ? -Self.cardsBlockHeight : 0 }
     private var tabContainerRect: NSRect {
         NSRect(x: 188, y: 273 + sectionOffset, width: 162, height: 21)
+    }
+    private var processListRect: NSRect {
+        NSRect(x: 0, y: Self.processListTopY + sectionOffset, width: bounds.width, height: Self.processListHeight)
+    }
+    private var processScrollHitRect: NSRect {
+        let topY = Self.processListTopY + sectionOffset
+        return NSRect(x: 0, y: topY, width: bounds.width, height: max(Self.processListHeight, bounds.maxY - topY))
+    }
+    private var currentProcessItems: [ProcessDisplayItem] {
+        switch selectedCategory {
+        case .cpu: return topProcesses?.cpu ?? []
+        case .memory: return topProcesses?.memory ?? []
+        case .energy: return topProcesses?.energy ?? []
+        }
+    }
+    private var maxProcessScrollOffset: CGFloat {
+        let contentHeight = CGFloat(currentProcessItems.count) * Self.processRowHeight
+        return max(0, contentHeight - Self.processListHeight)
     }
 
     init(history: MetricsHistory) {
@@ -53,6 +84,57 @@ final class MetricsDashboardView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit {
+        removeScrollMonitor()
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    private func installScrollMonitor() {
+        guard scrollMonitor == nil else { return }
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self = self, self.isMenuOpen, let window = self.window, window.isVisible else {
+                return event
+            }
+            let mouseScreen = NSEvent.mouseLocation
+            guard window.frame.contains(mouseScreen) else { return event }
+            let windowPoint = window.convertPoint(fromScreen: mouseScreen)
+            let localPoint = self.convert(windowPoint, from: nil)
+            guard self.processScrollHitRect.contains(localPoint) else { return event }
+            self.handleProcessScroll(event)
+            return nil
+        }
+    }
+
+    private func removeScrollMonitor() {
+        if let monitor = scrollMonitor {
+            NSEvent.removeMonitor(monitor)
+            scrollMonitor = nil
+        }
+    }
+
+    private func handleProcessScroll(_ event: NSEvent) {
+        guard event.timestamp != lastScrollEventTimestamp else { return }
+        lastScrollEventTimestamp = event.timestamp
+
+        let maxOffset = maxProcessScrollOffset
+        guard maxOffset > 0 else {
+            if processScrollOffset != 0 {
+                processScrollOffset = 0
+                needsDisplay = true
+            }
+            return
+        }
+
+        let rawDelta = event.scrollingDeltaY
+        guard rawDelta != 0 else { return }
+        let delta = event.hasPreciseScrollingDeltas ? rawDelta : rawDelta * Self.nonPreciseScrollLineStep
+        let nextOffset = min(maxOffset, max(0, processScrollOffset - delta))
+        if abs(nextOffset - processScrollOffset) > 0.01 {
+            processScrollOffset = nextOffset
+            needsDisplay = true
+        }
+    }
 
     @objc private func updateAvailabilityChanged() {
         updateButton.isHidden = !UpdateChecker.shared.updateAvailable
@@ -138,6 +220,7 @@ final class MetricsDashboardView: NSView {
 
     func updateTopProcesses(_ snapshot: TopProcessesSnapshot) {
         self.topProcesses = snapshot
+        processScrollOffset = min(maxProcessScrollOffset, max(0, processScrollOffset))
         if isMenuOpen { needsDisplay = true }
     }
 
@@ -299,80 +382,145 @@ final class MetricsDashboardView: NSView {
         }
 
         // Process Rows
-        let items: [ProcessDisplayItem]
-        switch selectedCategory {
-        case .cpu: items = topProcesses?.cpu ?? []
-        case .memory: items = topProcesses?.memory ?? []
-        case .energy: items = topProcesses?.energy ?? []
-        }
+        let items = currentProcessItems
+        let listRect = processListRect
 
         if items.isEmpty {
-            label("Sampling active processes…", rect: NSRect(x: 14, y: 338 + sectionOffset, width: 336, height: 16),
+            label("Sampling active processes…", rect: NSRect(x: 14, y: listRect.midY - 8, width: 336, height: 16),
                   size: 10, color: .tertiaryLabelColor, alignment: .center)
         } else {
-            for (i, item) in items.prefix(5).enumerated() {
-                let rowY = 300.0 + sectionOffset + CGFloat(i) * 21.0
+            let maxOffset = max(0, CGFloat(items.count) * Self.processRowHeight - listRect.height)
+            let scrollOffset = min(maxOffset, max(0, processScrollOffset))
+            processScrollOffset = scrollOffset
 
-                // 1. Icon (16x16)
-                let iconRect = NSRect(x: 14, y: rowY + 1.5, width: 16, height: 16)
-                if let icon = item.icon {
-                    icon.draw(in: iconRect)
-                } else {
-                    NSColor.labelColor.withAlphaComponent(0.15).setFill()
-                    NSBezierPath(ovalIn: iconRect.insetBy(dx: 1, dy: 1)).fill()
-                }
-
-                // 2. Name (width expanded to 138 pt for better readability)
-                let nameRect = NSRect(x: 36, y: rowY + 2, width: 138, height: 15)
-                label(item.name, rect: nameRect, size: 10.5, weight: .regular, color: .labelColor)
-
-                // 3. Wide Visual Gauge Bar
-                let barRect = NSRect(x: 180, y: rowY + 7, width: 110, height: 5.5)
-                NSColor.labelColor.withAlphaComponent(0.08).setFill()
-                NSBezierPath(roundedRect: barRect, xRadius: 2.75, yRadius: 2.75).fill()
-
-                let fillWidth = max(2.5, min(barRect.width, barRect.width * CGFloat(item.fraction)))
-                let fillRect = NSRect(x: barRect.minX, y: barRect.minY, width: fillWidth, height: barRect.height)
-                let cornerRadius = min(fillWidth / 2.0, 2.75)
-
-                let gaugeColor: NSColor
-                switch selectedCategory {
-                case .cpu:
-                    if item.normalizedCpuPercent >= 50.0 {
-                        gaugeColor = .systemRed
-                    } else if item.normalizedCpuPercent >= 25.0 {
-                        gaugeColor = .systemOrange
-                    } else {
-                        gaugeColor = NSColor(srgbRed: 0.19, green: 0.82, blue: 0.35, alpha: 1.0)
-                    }
-                case .memory:
-                    if item.fraction >= 0.40 {
-                        gaugeColor = .systemOrange
-                    } else if item.fraction >= 0.20 {
-                        gaugeColor = .systemPurple
-                    } else {
-                        gaugeColor = .systemBlue
-                    }
-                case .energy:
-                    // Color by absolute drain rate (% of battery per hour)
-                    if item.energyRatePerHour >= 8.0 {
-                        gaugeColor = NSColor(srgbRed: 1.0, green: 0.25, blue: 0.40, alpha: 1.0)
-                    } else if item.energyRatePerHour >= 3.0 {
-                        gaugeColor = .systemOrange
-                    } else {
-                        gaugeColor = .systemTeal
-                    }
-                }
-
-                gaugeColor.setFill()
-                NSBezierPath(roundedRect: fillRect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
-
-                // 4. Formatted Value
-                let valRect = NSRect(x: 296, y: rowY + 2, width: 54, height: 15)
-                label(item.formattedValue, rect: valRect,
-                      size: 10, weight: .medium, color: .secondaryLabelColor, alignment: .right)
+            if let ctx = NSGraphicsContext.current?.cgContext {
+                ctx.saveGState()
+                ctx.clip(to: listRect)
+                ctx.beginTransparencyLayer(in: listRect, auxiliaryInfo: nil)
+                drawProcessRows(items, in: listRect, scrollOffset: scrollOffset)
+                drawProcessListEdgeFade(in: ctx, rect: listRect, scrollOffset: scrollOffset, maxOffset: maxOffset)
+                ctx.endTransparencyLayer()
+                ctx.restoreGState()
+            } else {
+                drawProcessRows(items, in: listRect, scrollOffset: scrollOffset)
             }
         }
+    }
+
+    private func drawProcessRows(_ items: [ProcessDisplayItem], in listRect: NSRect, scrollOffset: CGFloat) {
+        for (i, item) in items.enumerated() {
+            let rowY = listRect.minY + CGFloat(i) * Self.processRowHeight - scrollOffset
+            if rowY + Self.processRowHeight <= listRect.minY || rowY >= listRect.maxY {
+                continue
+            }
+
+            // 1. Icon (16x16)
+            let iconRect = NSRect(x: 14, y: rowY + 1.5, width: 16, height: 16)
+            if let icon = item.icon {
+                icon.draw(in: iconRect)
+            } else {
+                NSColor.labelColor.withAlphaComponent(0.15).setFill()
+                NSBezierPath(ovalIn: iconRect.insetBy(dx: 1, dy: 1)).fill()
+            }
+
+            // 2. Name (width expanded to 138 pt for better readability)
+            let nameRect = NSRect(x: 36, y: rowY + 2, width: 138, height: 15)
+            label(item.name, rect: nameRect, size: 10.5, weight: .regular, color: .labelColor)
+
+            // 3. Wide Visual Gauge Bar
+            let barRect = NSRect(x: 180, y: rowY + 7, width: 110, height: 5.5)
+            NSColor.labelColor.withAlphaComponent(0.08).setFill()
+            NSBezierPath(roundedRect: barRect, xRadius: 2.75, yRadius: 2.75).fill()
+
+            let fillWidth = max(2.5, min(barRect.width, barRect.width * CGFloat(item.fraction)))
+            let fillRect = NSRect(x: barRect.minX, y: barRect.minY, width: fillWidth, height: barRect.height)
+            let cornerRadius = min(fillWidth / 2.0, 2.75)
+
+            let gaugeColor: NSColor
+            switch selectedCategory {
+            case .cpu:
+                if item.normalizedCpuPercent >= 50.0 {
+                    gaugeColor = .systemRed
+                } else if item.normalizedCpuPercent >= 25.0 {
+                    gaugeColor = .systemOrange
+                } else {
+                    gaugeColor = NSColor(srgbRed: 0.19, green: 0.82, blue: 0.35, alpha: 1.0)
+                }
+            case .memory:
+                if item.fraction >= 0.40 {
+                    gaugeColor = .systemOrange
+                } else if item.fraction >= 0.20 {
+                    gaugeColor = .systemPurple
+                } else {
+                    gaugeColor = .systemBlue
+                }
+            case .energy:
+                // Color by absolute drain rate (% of battery per hour)
+                if item.energyRatePerHour >= 8.0 {
+                    gaugeColor = NSColor(srgbRed: 1.0, green: 0.25, blue: 0.40, alpha: 1.0)
+                } else if item.energyRatePerHour >= 3.0 {
+                    gaugeColor = .systemOrange
+                } else {
+                    gaugeColor = .systemTeal
+                }
+            }
+
+            gaugeColor.setFill()
+            NSBezierPath(roundedRect: fillRect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+
+            // 4. Formatted Value
+            let valRect = NSRect(x: 296, y: rowY + 2, width: 54, height: 15)
+            label(item.formattedValue, rect: valRect,
+                  size: 10, weight: .medium, color: .secondaryLabelColor, alignment: .right)
+        }
+    }
+
+    private func drawProcessListEdgeFade(in ctx: CGContext, rect: NSRect, scrollOffset: CGFloat, maxOffset: CGFloat) {
+        guard maxOffset > 0 else { return }
+        let fadeHeight = min(Self.processEdgeFadeHeight, rect.height * 0.45)
+        guard fadeHeight > 0, let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return }
+
+        let locations: [CGFloat] = [0.0, 0.5, 1.0]
+
+        ctx.saveGState()
+        ctx.setBlendMode(.destinationOut)
+
+        let topFadeAlpha = min(1.0, scrollOffset / fadeHeight)
+        if topFadeAlpha > 0.001 {
+            let colors = [
+                CGColor(srgbRed: 0, green: 0, blue: 0, alpha: topFadeAlpha),
+                CGColor(srgbRed: 0, green: 0, blue: 0, alpha: topFadeAlpha * 0.35),
+                CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.0)
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: locations) {
+                ctx.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: rect.minX, y: rect.minY),
+                    end: CGPoint(x: rect.minX, y: rect.minY + fadeHeight),
+                    options: []
+                )
+            }
+        }
+
+        let bottomRemaining = maxOffset - scrollOffset
+        let bottomFadeAlpha = min(1.0, bottomRemaining / fadeHeight)
+        if bottomFadeAlpha > 0.001 {
+            let colors = [
+                CGColor(srgbRed: 0, green: 0, blue: 0, alpha: bottomFadeAlpha),
+                CGColor(srgbRed: 0, green: 0, blue: 0, alpha: bottomFadeAlpha * 0.35),
+                CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.0)
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: locations) {
+                ctx.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: rect.minX, y: rect.maxY),
+                    end: CGPoint(x: rect.minX, y: rect.maxY - fadeHeight),
+                    options: []
+                )
+            }
+        }
+
+        ctx.restoreGState()
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -394,6 +542,7 @@ final class MetricsDashboardView: NSView {
             let index = Int((loc.x - tabContainerRect.minX) / segWidth)
             if let cat = ProcessCategory(rawValue: index), cat != selectedCategory {
                 selectedCategory = cat
+                processScrollOffset = 0
                 needsDisplay = true
             }
             return
@@ -401,6 +550,15 @@ final class MetricsDashboardView: NSView {
 
         // Clicking on process rows does nothing; pass other clicks to super
         super.mouseDown(with: event)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let loc = convert(event.locationInWindow, from: nil)
+        guard processScrollHitRect.contains(loc) else {
+            super.scrollWheel(with: event)
+            return
+        }
+        handleProcessScroll(event)
     }
 
     private func card(_ rect: NSRect, title: String, titleSuffix: String = "", value: String, tint: NSColor) {
