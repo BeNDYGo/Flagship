@@ -446,13 +446,13 @@ final class MetricsDashboardView: NSView {
         if selectedCategory == .energy {
             let win = Preferences.shared.energyAveragingWindow
             if Preferences.shared.energySinceUnplug, let mins = topProcesses?.energySinceUnplugMinutes {
-                sectionTitle = mins >= 60 ? "SINCE UNPLUG · \(mins / 60)H \(mins % 60)M" : "SINCE UNPLUG · \(mins)M"
+                sectionTitle = mins >= 60 ? "TOP PROCESSES · \(mins / 60)H \(mins % 60)M" : "TOP PROCESSES · \(mins)M"
             } else if win >= 3600 {
                 let hours = win / 3600
-                sectionTitle = "TOP PROCESSES (\(hours)H ENERGY)"
+                sectionTitle = "TOP PROCESSES · \(hours)H"
             } else {
                 let mins = win / 60
-                sectionTitle = "TOP PROCESSES (\(mins)M ENERGY)"
+                sectionTitle = "TOP PROCESSES · \(mins)M"
             }
         } else {
             sectionTitle = "TOP PROCESSES"
