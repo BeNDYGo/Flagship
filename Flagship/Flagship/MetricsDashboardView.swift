@@ -23,6 +23,8 @@ final class MetricsDashboardView: NSView {
     private struct BatteryStatus: Equatable {
         let percent: Int
         let isLowBattery: Bool
+        let onACPower: Bool
+        let isCharging: Bool
     }
 
     private var topProcesses: TopProcessesSnapshot?
@@ -47,6 +49,8 @@ final class MetricsDashboardView: NSView {
     private static let nonPreciseScrollLineStep: CGFloat = 14
     private static let headerRightX: CGFloat = 350
     private static let headerUpdateGap: CGFloat = 8
+    private static let chargingDiameter: CGFloat = 16
+    private static let chargingGap: CGFloat = 5
     /// Exact yellow used by the macOS status bar battery indicator in Low Power Mode.
     private static let lowPowerYellow = NSColor(srgbRed: 1.0, green: 220.0 / 255.0, blue: 0.0, alpha: 1.0)
     private let headerToggleRect = NSRect(x: 0, y: 0, width: 200, height: 30)
@@ -188,8 +192,10 @@ final class MetricsDashboardView: NSView {
             }
             let percent = max(0, min(100, Int((Double(current) / Double(maxCap) * 100.0).rounded())))
             let onACPower = (desc[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
-            let isLowBattery = IOPSGetBatteryWarningLevel() != kIOPSLowBatteryWarningNone || (!onACPower && percent <= 20)
-            return BatteryStatus(percent: percent, isLowBattery: isLowBattery)
+            let isCharging = desc[kIOPSIsChargingKey] as? Bool ?? false
+            let isLowBattery = percent <= 20 || IOPSGetBatteryWarningLevel() != kIOPSLowBatteryWarningNone
+            return BatteryStatus(percent: percent, isLowBattery: isLowBattery,
+                                 onACPower: onACPower, isCharging: isCharging)
         }
         return nil
     }
@@ -204,7 +210,7 @@ final class MetricsDashboardView: NSView {
         let updateWidth = ceil(updateButton.fittingSize.width)
         let batteryWidth = batteryTextWidth(for: batteryStatus?.percent)
         let updateX = batteryWidth > 0
-            ? Self.headerRightX - batteryWidth - Self.headerUpdateGap - updateWidth
+            ? Self.headerRightX - batteryWidth - Self.chargingGap - Self.chargingDiameter - Self.headerUpdateGap - updateWidth
             : Self.headerRightX - updateWidth
         updateButton.frame = NSRect(x: updateX, y: 7, width: updateWidth, height: 20)
     }
@@ -214,6 +220,38 @@ final class MetricsDashboardView: NSView {
         if latest != batteryStatus {
             batteryStatus = latest
             layoutHeaderRightItems()
+            needsDisplay = true
+        }
+    }
+
+    private func drawBatteryRing(_ battery: BatteryStatus, textX: CGFloat, color: NSColor) {
+        let radius = Self.chargingDiameter / 2
+        let center = NSPoint(x: textX - Self.chargingGap - radius, y: 16)
+        let ring = NSBezierPath()
+        ring.lineWidth = 1.5
+        ring.appendArc(withCenter: center, radius: radius - ring.lineWidth / 2,
+                       startAngle: -90, endAngle: 270)
+        color.withAlphaComponent(0.2).setStroke()
+        ring.stroke()
+        if battery.percent > 0 {
+            ring.removeAllPoints()
+            ring.appendArc(withCenter: center, radius: radius - ring.lineWidth / 2,
+                           startAngle: -90, endAngle: -90 + 3.6 * CGFloat(battery.percent))
+            color.setStroke()
+            ring.stroke()
+        }
+
+        guard battery.onACPower else { return }
+        let symbol = battery.isCharging ? "bolt.fill" : "powerplug.fill"
+        let config = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+            .applying(.init(paletteColors: [color]))
+        if let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) {
+            let scale = min(12 / icon.size.width, 10 / icon.size.height)
+            let width = icon.size.width * scale
+            let height = icon.size.height * scale
+            let rect = NSRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
+            icon.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
     }
 
@@ -293,6 +331,7 @@ final class MetricsDashboardView: NSView {
             } else {
                 batteryColor = .systemGreen
             }
+            drawBatteryRing(battery, textX: Self.headerRightX - batteryWidth, color: batteryColor)
             label(batteryText,
                   rect: NSRect(x: Self.headerRightX - batteryWidth, y: 10, width: batteryWidth, height: 16),
                   size: 10, weight: .semibold, color: batteryColor, alignment: .right)
