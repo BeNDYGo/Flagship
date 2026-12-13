@@ -15,6 +15,7 @@ for arch in arm64 x86_64; do
         Flagship/Flagship/*.swift \
         -framework Cocoa -framework Foundation -framework SystemConfiguration \
         -framework Network -framework IOKit -framework ServiceManagement \
+        -framework SwiftUI -framework Combine \
         -o "$BUILD_TEMP/Flagship-$arch"
 done
 lipo -create "$BUILD_TEMP/Flagship-arm64" "$BUILD_TEMP/Flagship-x86_64" \

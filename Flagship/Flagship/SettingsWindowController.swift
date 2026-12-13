@@ -1,5 +1,97 @@
 import Cocoa
+import Combine
 import ServiceManagement
+import SwiftUI
+
+/// Bridges `Preferences.shared.batteryDisplayMode` to SwiftUI with two-way sync.
+@MainActor
+private final class BatteryDisplayModel: ObservableObject {
+    @Published var mode: BatteryDisplayMode {
+        didSet {
+            guard Preferences.shared.batteryDisplayMode != mode else { return }
+            Preferences.shared.batteryDisplayMode = mode
+        }
+    }
+
+    init() {
+        self.mode = Preferences.shared.batteryDisplayMode
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(preferencesDidChange),
+            name: Preferences.changedNotification,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func preferencesDidChange() {
+        let latest = Preferences.shared.batteryDisplayMode
+        if mode != latest {
+            mode = latest
+        }
+    }
+}
+
+/// Native SwiftUI segmented picker row for choosing the dashboard battery display mode.
+private struct BatteryDisplayPickerRow: View {
+    @ObservedObject var model: BatteryDisplayModel
+    let leadingPadding: CGFloat
+    let trailingPadding: CGFloat
+
+    private static let ringAndPercentImage: NSImage = {
+        let badge = HStack(spacing: 4) {
+            ZStack {
+                Circle()
+                    .stroke(Color.black.opacity(0.28), lineWidth: 1.5)
+                Circle()
+                    .trim(from: 0, to: 0.82)
+                    .stroke(Color.black, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 11, height: 11)
+
+            Text("95%")
+                .font(.system(size: 13, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(Color.black)
+        }
+        .padding(.horizontal, 2)
+        .padding(.vertical, 1)
+
+        let renderer = ImageRenderer(content: badge)
+        renderer.scale = max(2.0, NSScreen.main?.backingScaleFactor ?? 2.0)
+        let image = renderer.nsImage ?? NSImage()
+        image.isTemplate = true
+        return image
+    }()
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Battery")
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Color(nsColor: NSColor(white: 0.88, alpha: 1.0)))
+            Spacer(minLength: 8)
+            Picker("Battery", selection: $model.mode) {
+                Text("Off")
+                    .tag(BatteryDisplayMode.off)
+                Text("95%")
+                    .tag(BatteryDisplayMode.percent)
+                    .accessibilityLabel("Percentage only")
+                Image(nsImage: Self.ringAndPercentImage)
+                    .accessibilityLabel("Ring and percentage")
+                    .tag(BatteryDisplayMode.ringAndPercent)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+        }
+        .padding(.leading, leadingPadding)
+        .padding(.trailing, trailingPadding)
+    }
+}
 
 /// Native AppKit switch: keyboard focus, VoiceOver and appearance are provided by macOS.
 final class NativeToggle: NSSwitch {
@@ -31,10 +123,11 @@ class SettingsWindowController: NSWindowController, NSMenuDelegate {
     private var providerMenu: NSMenu!
     private var testGeneration = 0
     private var updateButton: NSButton?
+    private let batteryDisplayModel = BatteryDisplayModel()
 
     convenience init() {
         let windowWidth: CGFloat = 380
-        let contentHeight: CGFloat = 896
+        let contentHeight: CGFloat = 932
         let screenVisible = NSScreen.main?.visibleFrame.height ?? 900
         let windowHeight = min(contentHeight, screenVisible - 60)
 
@@ -136,6 +229,18 @@ class SettingsWindowController: NSWindowController, NSMenuDelegate {
         _ = addToggle(to: contentView, y: &y, padding: padding, label: "Show CPU Temperature", isOn: prefs.showTemperature) { prefs.showTemperature = $0 }
         _ = addToggle(to: contentView, y: &y, padding: padding, label: "Highlight Thermal Bursts", isOn: prefs.highlightThermalSpikes) { prefs.highlightThermalSpikes = $0 }
         _ = addToggle(to: contentView, y: &y, padding: padding, label: "Color System Metrics", isOn: prefs.colorMetrics) { prefs.colorMetrics = $0 }
+
+        // Native SwiftUI segmented picker for dashboard battery display mode
+        let batteryRow = NSHostingView(
+            rootView: BatteryDisplayPickerRow(
+                model: batteryDisplayModel,
+                leadingPadding: padding + 30,
+                trailingPadding: padding
+            )
+        )
+        batteryRow.frame = NSRect(x: 0, y: y - 25, width: w, height: 28)
+        contentView.addSubview(batteryRow)
+        y -= 36
 
         y -= 4
         contentView.addSubview(makeSep(y: y))

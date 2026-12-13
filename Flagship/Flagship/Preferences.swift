@@ -1,5 +1,13 @@
 import Foundation
 
+enum BatteryDisplayMode: Int, CaseIterable, Identifiable {
+    case off = 0
+    case percent = 1
+    case ringAndPercent = 2
+
+    var id: Int { rawValue }
+}
+
 class Preferences {
     static let shared = Preferences()
     
@@ -87,6 +95,21 @@ class Preferences {
     var liveActivityCollapsed: Bool {
         get { defaults.bool(forKey: "liveActivityCollapsed") }
         set { defaults.set(newValue, forKey: "liveActivityCollapsed") }
+    }
+
+    /// How the battery indicator is displayed in the dashboard header.
+    var batteryDisplayMode: BatteryDisplayMode {
+        get {
+            guard let raw = defaults.object(forKey: "batteryDisplayMode") as? Int,
+                  let mode = BatteryDisplayMode(rawValue: raw) else {
+                return .ringAndPercent
+            }
+            return mode
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: "batteryDisplayMode")
+            notify()
+        }
     }
 
     var showFlag: Bool {

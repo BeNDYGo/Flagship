@@ -20,6 +20,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var ipMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
+        NSApp.appearance = NSAppearance(named: .darkAqua)
         UpdateChecker.shared.start()
         // Create the status item with variable length initially
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -154,6 +155,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func preferencesChanged() {
         startNetworkMonitor() // Restart timer if interval changed
         menuBarView.applyPreferences()
+        dashboard.applyPreferences()
         updateMenuBarWidth()
         updateIPMenuItem()
 

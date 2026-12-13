@@ -9,6 +9,7 @@ final class MetricsDashboardView: NSView {
             if isMenuOpen {
                 processScrollOffset = 0
                 refreshBatteryStatus()
+                layoutHeaderRightItems()
                 installScrollMonitor()
             } else {
                 processScrollOffset = 0
@@ -39,15 +40,20 @@ final class MetricsDashboardView: NSView {
     private var momentumTimer: Timer?
     private var momentumVelocity: CGFloat = 0
     private var momentumLastTick: CFTimeInterval = 0
+    private static let viewWidth: CGFloat = 392
     private static let fullHeight: CGFloat = 408
     /// Vertical space occupied by the tiles (cards + gap before the divider).
     private static let cardsBlockHeight: CGFloat = 232
+    private static let cardInset: CGFloat = 10
+    private static let cardSpacing: CGFloat = 10
+    private static let cardWidth: CGFloat = (viewWidth - cardInset * 2 - cardSpacing) / 2
+    private static let cardCornerRadius: CGFloat = 14
     private static let processListTopY: CGFloat = 300
     private static let processRowHeight: CGFloat = 21
     private static let processListHeight: CGFloat = 105
     private static let processEdgeFadeHeight: CGFloat = 24
     private static let nonPreciseScrollLineStep: CGFloat = 14
-    private static let headerRightX: CGFloat = 350
+    private static let headerRightX: CGFloat = viewWidth - 14
     private static let headerUpdateGap: CGFloat = 8
     private static let chargingDiameter: CGFloat = 16
     private static let chargingGap: CGFloat = 5
@@ -60,7 +66,7 @@ final class MetricsDashboardView: NSView {
     /// Shift applied to the "top processes" section when tiles are hidden.
     private var sectionOffset: CGFloat { isCollapsed ? -Self.cardsBlockHeight : 0 }
     private var tabContainerRect: NSRect {
-        NSRect(x: 188, y: 273 + sectionOffset, width: 162, height: 21)
+        NSRect(x: Self.headerRightX - 162, y: 273 + sectionOffset, width: 162, height: 21)
     }
     private var processListRect: NSRect {
         NSRect(x: 0, y: Self.processListTopY + sectionOffset, width: bounds.width, height: Self.processListHeight)
@@ -83,7 +89,8 @@ final class MetricsDashboardView: NSView {
 
     init(history: MetricsHistory) {
         self.history = history
-        super.init(frame: NSRect(x: 0, y: 0, width: 364, height: Self.fullHeight))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.viewWidth, height: Self.fullHeight))
+        appearance = NSAppearance(named: .darkAqua)
         applyCollapsedLayout()
         batteryStatus = Self.readBatteryStatus()
         updateButton.isHidden = !UpdateChecker.shared.updateAvailable
@@ -206,13 +213,35 @@ final class MetricsDashboardView: NSView {
         return ceil(("\(percent)%" as NSString).size(withAttributes: [.font: font]).width)
     }
 
+    private func batteryIndicatorWidth(for mode: BatteryDisplayMode, percent: Int?) -> CGFloat {
+        guard mode != .off else { return 0 }
+        let textWidth = batteryTextWidth(for: percent)
+        guard textWidth > 0 else { return 0 }
+        switch mode {
+        case .off:
+            return 0
+        case .percent:
+            return textWidth
+        case .ringAndPercent:
+            return textWidth + Self.chargingGap + Self.chargingDiameter
+        }
+    }
+
     private func layoutHeaderRightItems() {
         let updateWidth = ceil(updateButton.fittingSize.width)
-        let batteryWidth = batteryTextWidth(for: batteryStatus?.percent)
-        let updateX = batteryWidth > 0
-            ? Self.headerRightX - batteryWidth - Self.chargingGap - Self.chargingDiameter - Self.headerUpdateGap - updateWidth
+        let indicatorWidth = batteryIndicatorWidth(
+            for: Preferences.shared.batteryDisplayMode,
+            percent: batteryStatus?.percent
+        )
+        let updateX = indicatorWidth > 0
+            ? Self.headerRightX - indicatorWidth - Self.headerUpdateGap - updateWidth
             : Self.headerRightX - updateWidth
         updateButton.frame = NSRect(x: updateX, y: 7, width: updateWidth, height: 20)
+    }
+
+    func applyPreferences() {
+        layoutHeaderRightItems()
+        needsDisplay = true
     }
 
     private func refreshBatteryStatus() {
@@ -257,7 +286,9 @@ final class MetricsDashboardView: NSView {
 
     private func applyCollapsedLayout() {
         let height = Self.fullHeight + sectionOffset
-        if frame.height != height { setFrameSize(NSSize(width: 364, height: height)) }
+        if frame.height != height || frame.width != Self.viewWidth {
+            setFrameSize(NSSize(width: Self.viewWidth, height: height))
+        }
     }
 
     private func toggleCollapsed() {
@@ -320,7 +351,8 @@ final class MetricsDashboardView: NSView {
         drawDisclosureTriangle(at: NSPoint(x: 14, y: 14), expanded: !isCollapsed)
         label("LIVE ACTIVITY", rect: NSRect(x: 28, y: 10, width: 186, height: 16),
               size: 10, weight: .semibold, color: .labelColor)
-        if let battery = batteryStatus {
+        let batteryMode = Preferences.shared.batteryDisplayMode
+        if batteryMode != .off, let battery = batteryStatus {
             let batteryText = "\(battery.percent)%"
             let batteryWidth = batteryTextWidth(for: battery.percent)
             let batteryColor: NSColor
@@ -331,45 +363,52 @@ final class MetricsDashboardView: NSView {
             } else {
                 batteryColor = .systemGreen
             }
-            drawBatteryRing(battery, textX: Self.headerRightX - batteryWidth, color: batteryColor)
+            if batteryMode == .ringAndPercent {
+                drawBatteryRing(battery, textX: Self.headerRightX - batteryWidth, color: batteryColor)
+            }
             label(batteryText,
                   rect: NSRect(x: Self.headerRightX - batteryWidth, y: 10, width: batteryWidth, height: 16),
                   size: 10, weight: .semibold, color: batteryColor, alignment: .right)
         }
         if !isCollapsed {
-            let cpuRect = NSRect(x: 10, y: 34, width: 167, height: 106)
-            let ramRect = NSRect(x: 187, y: 34, width: 167, height: 106)
-            let tempRect = NSRect(x: 10, y: 150, width: 167, height: 106)
-            let netRect = NSRect(x: 187, y: 150, width: 167, height: 106)
+            let leftCardX = Self.cardInset
+            let rightCardX = Self.cardInset + Self.cardWidth + Self.cardSpacing
+            let cpuRect = NSRect(x: leftCardX, y: 34, width: Self.cardWidth, height: 106)
+            let ramRect = NSRect(x: rightCardX, y: 34, width: Self.cardWidth, height: 106)
+            let tempRect = NSRect(x: leftCardX, y: 150, width: Self.cardWidth, height: 106)
+            let netRect = NSRect(x: rightCardX, y: 150, width: Self.cardWidth, height: 106)
             let cpuColor = color(latest?.cpu ?? 0, warning: 50, high: 80)
             let ramColor = MetricColors.memoryLevel(latest?.pressure)
             let tempColor = color(latest?.temperature ?? 0, warning: 70, high: 90)
 
-            card(cpuRect, title: "CPU", value: latest.map { String(format: "%.0f%%", $0.cpu) } ?? "—", tint: cpuColor)
+            card(cpuRect, icon: "cpu", title: "CPU",
+                 value: latest.map { String(format: "%.0f%%", $0.cpu) } ?? "—", tint: cpuColor)
             let ramGB = latest?.ramUsedGB ?? (latest?.memoryGB ?? 0)
             let swapMB = latest?.swapUsedMB ?? 0
             let totalUsedGB = latest?.memoryGB ?? ramGB
 
-            let ramTitleSuffix: String
+            let ramTrailing: String
             if latest != nil {
                 let ramText = ramGB >= 1 ? String(format: "%.1fGB", ramGB) : String(format: "%.0fMB", ramGB * 1024)
                 let swapText = swapMB >= 1024 ? String(format: "%.1fGB", swapMB / 1024) : String(format: "%.0fMB", swapMB)
-                ramTitleSuffix = " · \(ramText) RAM + \(swapText) SWAP"
+                ramTrailing = "\(ramText) + \(swapText) swap"
             } else {
-                ramTitleSuffix = ""
+                ramTrailing = ""
             }
-            card(ramRect, title: "MEMORY", titleSuffix: ramTitleSuffix, value: latest.map { _ in String(format: "%.1f GB", totalUsedGB) } ?? "—",
+            card(ramRect, icon: "memorychip", title: "MEMORY", headerTrailing: ramTrailing,
+                 value: latest.map { _ in String(format: "%.1f GB", totalUsedGB) } ?? "—",
                  tint: ramColor)
-            card(tempRect, title: "CPU TEMPERATURE", value: latest?.temperature.map { String(format: "%.0f °C", $0) } ?? "—",
+            card(tempRect, icon: "thermometer.medium", title: "CPU TEMP",
+                 value: latest?.temperature.map { String(format: "%.0f °C", $0) } ?? "—",
                  tint: tempColor)
-            card(netRect, title: "NETWORK", value: "", tint: .systemBlue)
-            let netColumnWidth = (netRect.width - 20) / 2
+            card(netRect, icon: "network", title: "NETWORK", value: "", tint: .systemBlue)
+            let netColumnWidth = (netRect.width - 22) / 2
             label(net.map { "↓ " + NetworkMonitor.formatSpeed($0.download) } ?? "↓ —",
-                  rect: NSRect(x: netRect.minX + 10, y: netRect.minY + 31, width: netColumnWidth, height: 18),
-                  size: 11, weight: .medium, color: .systemBlue)
+                  rect: NSRect(x: netRect.minX + 11, y: netRect.minY + 30, width: netColumnWidth, height: 18),
+                  size: 11, weight: .medium, color: .systemBlue, alignment: .left)
             label(net.map { "↑ " + NetworkMonitor.formatSpeed($0.upload) } ?? "↑ —",
-                  rect: NSRect(x: netRect.minX + 10 + netColumnWidth, y: netRect.minY + 31, width: netColumnWidth, height: 18),
-                  size: 11, weight: .medium, color: .systemPurple)
+                  rect: NSRect(x: netRect.minX + 11 + netColumnWidth, y: netRect.minY + 30, width: netColumnWidth, height: 18),
+                  size: 11, weight: .medium, color: .systemPurple, alignment: .right)
 
             plot(system.map { ($0.time, Optional($0.cpu)) }, in: plotRect(cpuRect), maxValue: 100, now: now, fill: true) {
                 self.color($0, warning: 50, high: 80)
@@ -398,7 +437,7 @@ final class MetricsDashboardView: NSView {
         NSColor.labelColor.withAlphaComponent(0.08).setStroke()
         let divider = NSBezierPath()
         divider.move(to: NSPoint(x: 14, y: 266 + sectionOffset))
-        divider.line(to: NSPoint(x: 350, y: 266 + sectionOffset))
+        divider.line(to: NSPoint(x: Self.headerRightX, y: 266 + sectionOffset))
         divider.lineWidth = 0.5
         divider.stroke()
 
@@ -418,7 +457,7 @@ final class MetricsDashboardView: NSView {
         } else {
             sectionTitle = "TOP PROCESSES"
         }
-        label(sectionTitle, rect: NSRect(x: 14, y: 276 + sectionOffset, width: 164, height: 16),
+        label(sectionTitle, rect: NSRect(x: 14, y: 276 + sectionOffset, width: tabContainerRect.minX - 22, height: 16),
               size: 10, weight: .semibold, color: .labelColor)
 
         // Segmented Pill Control (CPU / RAM / Energy)
@@ -451,7 +490,7 @@ final class MetricsDashboardView: NSView {
         let listRect = processListRect
 
         if items.isEmpty {
-            label("Sampling active processes…", rect: NSRect(x: 14, y: listRect.midY - 8, width: 336, height: 16),
+            label("Sampling active processes…", rect: NSRect(x: 14, y: listRect.midY - 8, width: Self.viewWidth - 28, height: 16),
                   size: 10, color: .tertiaryLabelColor, alignment: .center)
         } else {
             let maxOffset = max(0, CGFloat(items.count) * Self.processRowHeight - listRect.height)
@@ -488,12 +527,12 @@ final class MetricsDashboardView: NSView {
                 NSBezierPath(ovalIn: iconRect.insetBy(dx: 1, dy: 1)).fill()
             }
 
-            // 2. Name (width expanded to 138 pt for better readability)
-            let nameRect = NSRect(x: 36, y: rowY + 2, width: 138, height: 15)
+            // 2. Name (width expanded for better readability)
+            let nameRect = NSRect(x: 36, y: rowY + 2, width: 152, height: 15)
             label(item.name, rect: nameRect, size: 10.5, weight: .regular, color: .labelColor)
 
             // 3. Wide Visual Gauge Bar
-            let barRect = NSRect(x: 180, y: rowY + 7, width: 110, height: 5.5)
+            let barRect = NSRect(x: 194, y: rowY + 7, width: 124, height: 5.5)
             NSColor.labelColor.withAlphaComponent(0.08).setFill()
             NSBezierPath(roundedRect: barRect, xRadius: 2.75, yRadius: 2.75).fill()
 
@@ -534,7 +573,7 @@ final class MetricsDashboardView: NSView {
             NSBezierPath(roundedRect: fillRect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
 
             // 4. Formatted Value
-            let valRect = NSRect(x: 296, y: rowY + 2, width: 54, height: 15)
+            let valRect = NSRect(x: Self.headerRightX - 54, y: rowY + 2, width: 54, height: 15)
             label(item.formattedValue, rect: valRect,
                   size: 10, weight: .medium, color: .secondaryLabelColor, alignment: .right)
         }
@@ -777,31 +816,122 @@ final class MetricsDashboardView: NSView {
         handleProcessScroll(event)
     }
 
-    private func card(_ rect: NSRect, title: String, titleSuffix: String = "", value: String, tint: NSColor) {
-        NSColor.labelColor.withAlphaComponent(0.045).setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10).fill()
-        if titleSuffix.isEmpty {
-            label(title, rect: NSRect(x: rect.minX + 12, y: rect.minY + 11, width: rect.width - 24, height: 14),
-                  size: 9, weight: .semibold)
-        } else {
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.lineBreakMode = .byTruncatingTail
-            let text = NSMutableAttributedString(string: title, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold),
-                .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: paragraph
-            ])
-            text.append(NSAttributedString(string: titleSuffix, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 6.5, weight: .semibold),
-                .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: paragraph
-            ]))
-            text.draw(in: NSRect(x: rect.minX + 12, y: rect.minY + 11, width: rect.width - 16, height: 14))
+    private func drawCardSurface(in rect: NSRect) {
+        let radius = Self.cardCornerRadius
+        NSColor.white.withAlphaComponent(0.055).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+
+        guard let ctx = NSGraphicsContext.current?.cgContext,
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let gradient = CGGradient(
+                  colorsSpace: colorSpace,
+                  colors: [
+                      CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.14),
+                      CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.04)
+                  ] as CFArray,
+                  locations: [0.0, 1.0]
+              ) else {
+            return
         }
-        label(value, rect: NSRect(x: rect.minX + 12, y: rect.minY + 27, width: rect.width - 24, height: 25),
-              size: 20, weight: .medium, color: tint)
+
+        ctx.saveGState()
+        let lineWidth: CGFloat = 0.75
+        let inset = lineWidth / 2
+        let strokeRect = rect.insetBy(dx: inset, dy: inset)
+        let strokeRadius = max(0, radius - inset)
+        let strokePath = CGPath(
+            roundedRect: strokeRect,
+            cornerWidth: strokeRadius,
+            cornerHeight: strokeRadius,
+            transform: nil
+        )
+        ctx.addPath(strokePath)
+        ctx.setLineWidth(lineWidth)
+        ctx.replacePathWithStrokedPath()
+        ctx.clip()
+        ctx.drawLinearGradient(
+            gradient,
+            start: CGPoint(x: rect.midX, y: rect.minY),
+            end: CGPoint(x: rect.midX, y: rect.maxY),
+            options: []
+        )
+        ctx.restoreGState()
+    }
+
+    private func card(_ rect: NSRect, icon symbolName: String, title: String,
+                      headerTrailing: String = "", value: String, tint: NSColor) {
+        drawCardSurface(in: rect)
+
+        let horizontalPad: CGFloat = 11
+        let headerY = rect.minY + 10
+        let headerHeight: CGFloat = 13
+        var titleX = rect.minX + horizontalPad
+
+        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
+            .applying(.init(paletteColors: [.secondaryLabelColor]))
+        if let icon = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(symbolConfig) {
+            let maxIconSide: CGFloat = 11.5
+            let scale = min(maxIconSide / max(icon.size.width, 1), maxIconSide / max(icon.size.height, 1), 1.0)
+            let iconW = icon.size.width * scale
+            let iconH = icon.size.height * scale
+            let iconRect = NSRect(
+                x: titleX,
+                y: headerY + (headerHeight - iconH) / 2,
+                width: iconW,
+                height: iconH
+            )
+            icon.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            titleX += iconW + 4
+        }
+
+        let titleAttributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold),
+            .foregroundColor: NSColor.secondaryLabelColor,
+            .kern: 0.3
+        ]
+        let titleAttrString = NSAttributedString(string: title, attributes: titleAttributes)
+        let titleWidth = ceil(titleAttrString.size().width)
+        let maxTitleWidth = max(0, rect.maxX - horizontalPad - titleX)
+        titleAttrString.draw(in: NSRect(x: titleX, y: headerY, width: min(titleWidth, maxTitleWidth), height: headerHeight))
+
+        if !headerTrailing.isEmpty {
+            let trailingLeft = titleX + titleWidth + 4
+            let availableWidth = rect.maxX - horizontalPad - trailingLeft
+            if availableWidth > 12 {
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.alignment = .right
+                paragraph.lineBreakMode = .byTruncatingTail
+
+                var fontSize: CGFloat = 8.0
+                var font = NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium)
+                var measuredWidth = ceil((headerTrailing as NSString).size(withAttributes: [.font: font]).width)
+                while measuredWidth > availableWidth && fontSize > 6.5 {
+                    fontSize -= 0.25
+                    font = NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium)
+                    measuredWidth = ceil((headerTrailing as NSString).size(withAttributes: [.font: font]).width)
+                }
+
+                let trailingY = headerY + (headerHeight - ceil(font.ascender - font.descender)) / 2
+                (headerTrailing as NSString).draw(
+                    in: NSRect(x: trailingLeft, y: trailingY, width: availableWidth, height: headerHeight),
+                    withAttributes: [
+                        .font: font,
+                        .foregroundColor: NSColor.secondaryLabelColor,
+                        .paragraphStyle: paragraph
+                    ]
+                )
+            }
+        }
+
+        if !value.isEmpty {
+            label(value, rect: NSRect(x: rect.minX + horizontalPad, y: rect.minY + 26, width: rect.width - horizontalPad * 2, height: 25),
+                  size: 20, weight: .medium, color: tint)
+        }
     }
 
     private func plotRect(_ card: NSRect) -> NSRect {
-        NSRect(x: card.minX + 12, y: card.minY + 60, width: card.width - 24, height: 34)
+        NSRect(x: card.minX + 11, y: card.minY + 60, width: card.width - 22, height: 34)
     }
 
     private func plot(_ points: [(TimeInterval, Double?)], in rect: NSRect, maxValue: Double,
