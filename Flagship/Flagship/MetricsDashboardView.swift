@@ -5,12 +5,15 @@ final class MetricsDashboardView: NSView {
     let history: MetricsHistory
     var isMenuOpen = false {
         didSet {
+            stopMomentumScroll()
             if isMenuOpen {
                 processScrollOffset = 0
                 refreshBatteryStatus()
                 installScrollMonitor()
             } else {
                 processScrollOffset = 0
+                isDraggingProcessList = false
+                resetHoverCursorIfNeeded()
                 removeScrollMonitor()
             }
         }
@@ -28,6 +31,12 @@ final class MetricsDashboardView: NSView {
     private var processScrollOffset: CGFloat = 0
     private var scrollMonitor: Any?
     private var lastScrollEventTimestamp: TimeInterval = -1
+    private var isDraggingProcessList = false
+    private var isHoveringScrollableList = false
+    private var hoverTrackingArea: NSTrackingArea?
+    private var momentumTimer: Timer?
+    private var momentumVelocity: CGFloat = 0
+    private var momentumLastTick: CFTimeInterval = 0
     private static let fullHeight: CGFloat = 408
     /// Vertical space occupied by the tiles (cards + gap before the divider).
     private static let cardsBlockHeight: CGFloat = 232
@@ -86,8 +95,24 @@ final class MetricsDashboardView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     deinit {
+        stopMomentumScroll()
         removeScrollMonitor()
         NotificationCenter.default.removeObserver(self)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = hoverTrackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
     }
 
     private func installScrollMonitor() {
@@ -116,6 +141,7 @@ final class MetricsDashboardView: NSView {
     private func handleProcessScroll(_ event: NSEvent) {
         guard event.timestamp != lastScrollEventTimestamp else { return }
         lastScrollEventTimestamp = event.timestamp
+        stopMomentumScroll()
 
         let maxOffset = maxProcessScrollOffset
         guard maxOffset > 0 else {
@@ -538,6 +564,7 @@ final class MetricsDashboardView: NSView {
 
         // 1. Tab switching (swallow event so NSMenu does not dismiss)
         if tabContainerRect.contains(loc) {
+            stopMomentumScroll()
             let segWidth = tabContainerRect.width / CGFloat(ProcessCategory.allCases.count)
             let index = Int((loc.x - tabContainerRect.minX) / segWidth)
             if let cat = ProcessCategory(rawValue: index), cat != selectedCategory {
@@ -548,8 +575,158 @@ final class MetricsDashboardView: NSView {
             return
         }
 
+        // 2. Drag-to-scroll on process list
+        if processScrollHitRect.contains(loc), maxProcessScrollOffset > 0 {
+            handleProcessDragScroll(startingWith: event)
+            return
+        }
+
         // Clicking on process rows does nothing; pass other clicks to super
         super.mouseDown(with: event)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        updateHoverCursor(for: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updateHoverCursor(for: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        resetHoverCursorIfNeeded()
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        updateHoverCursor(for: event)
+    }
+
+    private func updateHoverCursor(for event: NSEvent) {
+        guard isMenuOpen, !isDraggingProcessList else { return }
+        let loc = convert(event.locationInWindow, from: nil)
+        updateHoverCursor(at: loc)
+    }
+
+    private func updateHoverCursor(at localPoint: NSPoint) {
+        let shouldShowHand = isMenuOpen && !isDraggingProcessList && maxProcessScrollOffset > 0 && processScrollHitRect.contains(localPoint)
+        if shouldShowHand {
+            isHoveringScrollableList = true
+            NSCursor.openHand.set()
+        } else if isHoveringScrollableList {
+            isHoveringScrollableList = false
+            NSCursor.arrow.set()
+        }
+    }
+
+    private func resetHoverCursorIfNeeded() {
+        guard isHoveringScrollableList else { return }
+        isHoveringScrollableList = false
+        NSCursor.arrow.set()
+    }
+
+    private func handleProcessDragScroll(startingWith startEvent: NSEvent) {
+        stopMomentumScroll()
+        guard let window = self.window else { return }
+
+        isDraggingProcessList = true
+        NSCursor.closedHand.push()
+        defer {
+            isDraggingProcessList = false
+            NSCursor.pop()
+            let currentLocal = convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+            updateHoverCursor(at: currentLocal)
+        }
+
+        var lastY = convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil).y
+        var lastTime = startEvent.timestamp
+        var velocity: CGFloat = 0
+
+        window.trackEvents(matching: [.leftMouseDragged, .leftMouseUp], timeout: NSEvent.foreverDuration, mode: .eventTracking) { [weak self] event, stop in
+            guard let self = self, self.isMenuOpen, let event = event else {
+                stop.pointee = true
+                return
+            }
+
+            switch event.type {
+            case .leftMouseDragged:
+                let currentY = self.convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil).y
+                let stepDelta = lastY - currentY
+                let maxOffset = self.maxProcessScrollOffset
+                let nextOffset = min(maxOffset, max(0, self.processScrollOffset + stepDelta))
+                if abs(nextOffset - self.processScrollOffset) > 0.01 {
+                    self.processScrollOffset = nextOffset
+                    self.needsDisplay = true
+                }
+
+                let dt = event.timestamp - lastTime
+                if dt > 0.0001 {
+                    let instantVelocity = stepDelta / CGFloat(dt)
+                    velocity = velocity * 0.4 + instantVelocity * 0.6
+                    lastTime = event.timestamp
+                }
+                lastY = currentY
+
+            case .leftMouseUp:
+                stop.pointee = true
+                if event.timestamp - lastTime <= 0.08, abs(velocity) > 60 {
+                    self.startMomentumScroll(initialVelocity: velocity)
+                }
+
+            default:
+                break
+            }
+        }
+    }
+
+    private func startMomentumScroll(initialVelocity: CGFloat) {
+        stopMomentumScroll()
+        guard isMenuOpen, maxProcessScrollOffset > 0 else { return }
+
+        momentumVelocity = max(-2400, min(2400, initialVelocity))
+        momentumLastTick = CACurrentMediaTime()
+
+        let timer = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
+            self?.stepMomentumScroll()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        momentumTimer = timer
+    }
+
+    private func stepMomentumScroll() {
+        guard isMenuOpen else {
+            stopMomentumScroll()
+            return
+        }
+        let maxOffset = maxProcessScrollOffset
+        guard maxOffset > 0 else {
+            stopMomentumScroll()
+            return
+        }
+
+        let now = CACurrentMediaTime()
+        let dt = min(0.05, max(0.001, now - momentumLastTick))
+        momentumLastTick = now
+
+        let nextOffset = min(maxOffset, max(0, processScrollOffset + momentumVelocity * CGFloat(dt)))
+        let moved = abs(nextOffset - processScrollOffset)
+        processScrollOffset = nextOffset
+        if moved > 0.01 {
+            needsDisplay = true
+        }
+
+        // Smooth exponential deceleration
+        momentumVelocity *= CGFloat(pow(0.0015, dt))
+
+        let hitBoundary = (nextOffset <= 0 && momentumVelocity < 0) || (nextOffset >= maxOffset && momentumVelocity > 0)
+        if hitBoundary || abs(momentumVelocity) < 15 {
+            stopMomentumScroll()
+        }
+    }
+
+    private func stopMomentumScroll() {
+        momentumTimer?.invalidate()
+        momentumTimer = nil
+        momentumVelocity = 0
     }
 
     override func scrollWheel(with event: NSEvent) {
