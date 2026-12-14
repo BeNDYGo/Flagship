@@ -1,4 +1,5 @@
 import Cocoa
+import IOKit
 import IOKit.ps
 
 final class MetricsDashboardView: NSView {
@@ -26,6 +27,8 @@ final class MetricsDashboardView: NSView {
         let isLowBattery: Bool
         let onACPower: Bool
         let isCharging: Bool
+        /// Estimated minutes remaining (to 80% / 100% when charging, or to empty when discharging).
+        let estimatedMinutes: Int?
     }
 
     private var topProcesses: TopProcessesSnapshot?
@@ -201,10 +204,96 @@ final class MetricsDashboardView: NSView {
             let onACPower = (desc[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
             let isCharging = desc[kIOPSIsChargingKey] as? Bool ?? false
             let isLowBattery = percent <= 20 || IOPSGetBatteryWarningLevel() != kIOPSLowBatteryWarningNone
+            let estimatedMinutes = estimateBatteryMinutes(
+                percent: percent,
+                onACPower: onACPower,
+                isCharging: isCharging,
+                timeToEmpty: desc[kIOPSTimeToEmptyKey] as? Int,
+                timeToFull: desc[kIOPSTimeToFullChargeKey] as? Int
+            )
             return BatteryStatus(percent: percent, isLowBattery: isLowBattery,
-                                 onACPower: onACPower, isCharging: isCharging)
+                                 onACPower: onACPower, isCharging: isCharging,
+                                 estimatedMinutes: estimatedMinutes)
         }
         return nil
+    }
+
+    private static func readSmartBatteryMetrics() -> (rawCurrent: Int, rawMax: Int, amperage: Int)? {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        var propsRef: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+              let props = propsRef?.takeRetainedValue() as? [String: Any] else {
+            return nil
+        }
+        guard let rawCurrent = props["AppleRawCurrentCapacity"] as? Int,
+              let rawMax = props["AppleRawMaxCapacity"] as? Int, rawMax > 0,
+              let amperage = props["InstantAmperage"] as? Int else {
+            return nil
+        }
+        return (rawCurrent, rawMax, amperage)
+    }
+
+    private static func estimateBatteryMinutes(
+        percent: Int,
+        onACPower: Bool,
+        isCharging: Bool,
+        timeToEmpty: Int?,
+        timeToFull: Int?
+    ) -> Int? {
+        if isCharging {
+            // Charging toward 80% when below 80%, or 100% if already at/above 80%
+            if percent < 80 {
+                if let smart = readSmartBatteryMetrics(), smart.amperage > 50 {
+                    let targetMAh = Double(smart.rawMax) * 0.80
+                    let remainingMAh = max(0.0, targetMAh - Double(smart.rawCurrent))
+                    let mins = Int((remainingMAh / Double(smart.amperage) * 60.0).rounded())
+                    if mins > 0 && mins < 6000 { return mins }
+                }
+                if let full = timeToFull, full > 0, full < 6000 {
+                    let ratio = Double(80 - percent) / Double(100 - percent)
+                    let mins = max(1, Int((Double(full) * ratio * 0.72).rounded()))
+                    return mins
+                }
+            } else if percent < 100, let full = timeToFull, full > 0, full < 6000 {
+                return full
+            }
+            return nil
+        }
+
+        if !onACPower {
+            if let empty = timeToEmpty, empty > 0, empty < 6000 {
+                return empty
+            }
+            if let smart = readSmartBatteryMetrics(), smart.amperage < -50 {
+                let mins = Int((Double(smart.rawCurrent) / Double(-smart.amperage) * 60.0).rounded())
+                if mins > 0 && mins < 6000 { return mins }
+            }
+        }
+        return nil
+    }
+
+    private static let batteryTimeGap: CGFloat = 6
+
+    private func batteryTimeDisplay(for battery: BatteryStatus?) -> (text: String, weight: NSFont.Weight)? {
+        guard Preferences.shared.showBatteryTimeEstimate,
+              let battery = battery, let mins = battery.estimatedMinutes, mins > 0 else { return nil }
+        let hours = mins / 60
+        let remMins = mins % 60
+        if battery.isCharging {
+            let text = hours > 0 ? "~\(hours)H \(remMins)M" : "~\(remMins)M"
+            return (text, .semibold)
+        } else {
+            let text = hours > 0 ? (remMins > 0 ? "\(hours)h \(remMins)m" : "\(hours)h") : "\(remMins)m"
+            return (text, .medium)
+        }
+    }
+
+    private func batteryTimeWidth(for battery: BatteryStatus?) -> CGFloat {
+        guard let display = batteryTimeDisplay(for: battery) else { return 0 }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: display.weight)
+        return ceil((display.text as NSString).size(withAttributes: [.font: font]).width)
     }
 
     private func batteryTextWidth(for percent: Int?) -> CGFloat {
@@ -213,30 +302,34 @@ final class MetricsDashboardView: NSView {
         return ceil(("\(percent)%" as NSString).size(withAttributes: [.font: font]).width)
     }
 
-    private func batteryIndicatorWidth(for mode: BatteryDisplayMode, percent: Int?) -> CGFloat {
+    private func batteryIndicatorWidth(for mode: BatteryDisplayMode, battery: BatteryStatus?) -> CGFloat {
         guard mode != .off else { return 0 }
-        let textWidth = batteryTextWidth(for: percent)
+        let textWidth = batteryTextWidth(for: battery?.percent)
         guard textWidth > 0 else { return 0 }
+        let timeWidth = batteryTimeWidth(for: battery)
+        let extraTime = timeWidth > 0 ? (Self.batteryTimeGap + timeWidth) : 0
         switch mode {
         case .off:
             return 0
         case .percent:
-            return textWidth
+            return textWidth + extraTime
         case .ringAndPercent:
-            return textWidth + Self.chargingGap + Self.chargingDiameter
+            return textWidth + Self.chargingGap + Self.chargingDiameter + extraTime
         }
     }
 
     private func layoutHeaderRightItems() {
-        let updateWidth = ceil(updateButton.fittingSize.width)
+        let updateSize = updateButton.fittingSize
+        let updateWidth = ceil(updateSize.width)
+        let updateHeight = ceil(updateSize.height)
         let indicatorWidth = batteryIndicatorWidth(
             for: Preferences.shared.batteryDisplayMode,
-            percent: batteryStatus?.percent
+            battery: batteryStatus
         )
         let updateX = indicatorWidth > 0
             ? Self.headerRightX - indicatorWidth - Self.headerUpdateGap - updateWidth
             : Self.headerRightX - updateWidth
-        updateButton.frame = NSRect(x: updateX, y: 7, width: updateWidth, height: 20)
+        updateButton.frame = NSRect(x: updateX, y: 8, width: updateWidth, height: updateHeight)
     }
 
     func applyPreferences() {
@@ -355,6 +448,11 @@ final class MetricsDashboardView: NSView {
         if batteryMode != .off, let battery = batteryStatus {
             let batteryText = "\(battery.percent)%"
             let batteryWidth = batteryTextWidth(for: battery.percent)
+            let timeDisplay = batteryTimeDisplay(for: battery)
+            let timeWidth = batteryTimeWidth(for: battery)
+            let percentRightEdge = timeWidth > 0
+                ? Self.headerRightX - timeWidth - Self.batteryTimeGap
+                : Self.headerRightX
             let batteryColor: NSColor
             if ProcessInfo.processInfo.isLowPowerModeEnabled {
                 batteryColor = Self.lowPowerYellow
@@ -364,11 +462,16 @@ final class MetricsDashboardView: NSView {
                 batteryColor = .systemGreen
             }
             if batteryMode == .ringAndPercent {
-                drawBatteryRing(battery, textX: Self.headerRightX - batteryWidth, color: batteryColor)
+                drawBatteryRing(battery, textX: percentRightEdge - batteryWidth, color: batteryColor)
             }
             label(batteryText,
-                  rect: NSRect(x: Self.headerRightX - batteryWidth, y: 10, width: batteryWidth, height: 16),
+                  rect: NSRect(x: percentRightEdge - batteryWidth, y: 10, width: batteryWidth, height: 16),
                   size: 10, weight: .semibold, color: batteryColor, alignment: .right)
+            if let timeDisplay = timeDisplay, timeWidth > 0 {
+                label(timeDisplay.text,
+                      rect: NSRect(x: Self.headerRightX - timeWidth, y: 10, width: timeWidth, height: 16),
+                      size: 10, weight: timeDisplay.weight, color: .secondaryLabelColor, alignment: .right)
+            }
         }
         if !isCollapsed {
             let leftCardX = Self.cardInset

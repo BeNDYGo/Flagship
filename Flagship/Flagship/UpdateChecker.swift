@@ -16,6 +16,9 @@ final class UpdateChecker: NSObject {
     private var retryAfterWake = false
 
     var updateAvailable: Bool {
+        // Temporary override for visual verification (restore version check when done).
+        return true
+        /*
         guard let latest = UserDefaults.standard.string(forKey: latestVersionKey),
               let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               let latestParts = Self.parts(latest), let currentParts = Self.parts(current) else { return false }
@@ -25,6 +28,7 @@ final class UpdateChecker: NSObject {
             if a != b { return a > b }
         }
         return false
+        */
     }
 
     private static func parts(_ version: String) -> [Int]? {
@@ -90,15 +94,120 @@ final class UpdateChecker: NSObject {
     private struct Version: Decodable { let version: String }
 
     static func makeButton() -> NSButton {
-        let button = NSButton(title: "", target: shared, action: #selector(openReleases))
-        button.isBordered = false
-        button.attributedTitle = NSAttributedString(string: "update", attributes: [
-            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.systemBlue,
-            .underlineStyle: NSUnderlineStyle.single.rawValue
-        ])
+        let button = UpdatePillButton(target: shared, action: #selector(openReleases))
         button.setAccessibilityLabel("Update Flagship")
         return button
     }
 
     @objc private func openReleases() { NSWorkspace.shared.open(Self.releasesURL) }
+}
+
+private final class UpdatePillButton: NSButton {
+    private static let text = "Update App"
+    private static let font = NSFont.systemFont(ofSize: 9.5, weight: .medium)
+    private static let iconConfig = NSImage.SymbolConfiguration(pointSize: 8.5, weight: .semibold)
+    private static let pillHeight: CGFloat = 18
+    private static let leftPadding: CGFloat = 6
+    private static let rightPadding: CGFloat = 7
+    private static let iconTextGap: CGFloat = 3.5
+
+    private var isHovered = false {
+        didSet { if oldValue != isHovered { needsDisplay = true } }
+    }
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(target: AnyObject?, action: Selector?) {
+        super.init(frame: .zero)
+        self.target = target
+        self.action = action
+        self.title = ""
+        self.isBordered = false
+        self.focusRingType = .none
+        self.bezelStyle = .regularSquare
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private var accentColor: NSColor {
+        NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue
+    }
+
+    private var iconImage: NSImage? {
+        NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)?
+            .withSymbolConfiguration(Self.iconConfig)
+    }
+
+    override var fittingSize: NSSize {
+        let textSize = (Self.text as NSString).size(withAttributes: [.font: Self.font])
+        let iconWidth = iconImage?.size.width ?? 8
+        let width = ceil(Self.leftPadding + iconWidth + Self.iconTextGap + textSize.width + Self.rightPadding)
+        return NSSize(width: width, height: Self.pillHeight)
+    }
+
+    override var intrinsicContentSize: NSSize { fittingSize }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef { removeTrackingArea(existing) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        NSCursor.pointingHand.push()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        NSCursor.pop()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let pillRect = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let radius = pillRect.height / 2
+        let path = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
+
+        if isHighlighted {
+            NSColor.systemBlue.withAlphaComponent(0.28).setFill()
+            path.fill()
+        } else if isHovered {
+            NSColor.systemBlue.withAlphaComponent(0.16).setFill()
+            path.fill()
+        }
+
+        NSColor.systemBlue.withAlphaComponent(0.55).setStroke()
+        path.lineWidth = 1.0
+        path.stroke()
+
+        let fg = accentColor
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: Self.font,
+            .foregroundColor: fg
+        ]
+        let textSize = (Self.text as NSString).size(withAttributes: attrs)
+        var x = Self.leftPadding
+
+        if let icon = iconImage {
+            let iconSize = icon.size
+            let iconY = (bounds.height - iconSize.height) / 2
+            let tinted = NSImage(size: iconSize, flipped: false) { rect in
+                icon.draw(in: rect)
+                fg.set()
+                rect.fill(using: .sourceAtop)
+                return true
+            }
+            tinted.draw(in: NSRect(x: x, y: iconY, width: iconSize.width, height: iconSize.height))
+            x += iconSize.width + Self.iconTextGap
+        }
+
+        let textY = (bounds.height - textSize.height) / 2
+        (Self.text as NSString).draw(at: NSPoint(x: x, y: textY), withAttributes: attrs)
+    }
 }

@@ -127,7 +127,7 @@ class SettingsWindowController: NSWindowController, NSMenuDelegate {
 
     convenience init() {
         let windowWidth: CGFloat = 380
-        let contentHeight: CGFloat = 962
+        let contentHeight: CGFloat = 992
         let screenVisible = NSScreen.main?.visibleFrame.height ?? 900
         let windowHeight = min(contentHeight, screenVisible - 60)
 
@@ -196,7 +196,8 @@ class SettingsWindowController: NSWindowController, NSMenuDelegate {
         vLabel.alignment = .center
         contentView.addSubview(vLabel)
         let updateButton = UpdateChecker.makeButton()
-        updateButton.frame = NSRect(x: w / 2 + 35, y: y - 17, width: 50, height: 20)
+        let updateSize = updateButton.fittingSize
+        updateButton.frame = NSRect(x: w / 2 + 28, y: y - 16, width: ceil(updateSize.width), height: ceil(updateSize.height))
         updateButton.isHidden = !UpdateChecker.shared.updateAvailable
         contentView.addSubview(updateButton)
         self.updateButton = updateButton
@@ -242,6 +243,7 @@ class SettingsWindowController: NSWindowController, NSMenuDelegate {
         batteryRow.frame = NSRect(x: 0, y: y - 25, width: w, height: 28)
         contentView.addSubview(batteryRow)
         y -= 36
+        _ = addToggle(to: contentView, y: &y, padding: padding, label: "Show Battery Time Estimate", isOn: prefs.showBatteryTimeEstimate) { prefs.showBatteryTimeEstimate = $0 }
 
         y -= 4
         contentView.addSubview(makeSep(y: y))

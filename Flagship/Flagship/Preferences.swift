@@ -118,6 +118,12 @@ class Preferences {
         }
     }
 
+    /// Whether to show estimated battery time remaining / charge time next to the battery percentage.
+    var showBatteryTimeEstimate: Bool {
+        get { defaults.object(forKey: "showBatteryTimeEstimate") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "showBatteryTimeEstimate"); notify() }
+    }
+
     var showFlag: Bool {
         get { defaults.object(forKey: "showFlag") as? Bool ?? true }
         set { 
