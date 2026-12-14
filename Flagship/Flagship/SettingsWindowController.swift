@@ -3,22 +3,99 @@ import Combine
 import ServiceManagement
 import SwiftUI
 
-/// Bridges `Preferences.shared.batteryDisplayMode` to SwiftUI with two-way sync.
-@MainActor
-private final class BatteryDisplayModel: ObservableObject {
-    @Published var mode: BatteryDisplayMode {
-        didSet {
-            guard Preferences.shared.batteryDisplayMode != mode else { return }
-            Preferences.shared.batteryDisplayMode = mode
+// MARK: - Settings Tab
+
+private enum SettingsTab: String, CaseIterable, Identifiable {
+    case menuBar = "Menu Bar"
+    case dashboard = "Dashboard"
+    case monitoring = "Monitoring"
+    case general = "General"
+    case about = "About"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .menuBar: return "menubar.rectangle"
+        case .dashboard: return "gauge.with.dots.needle.33percent"
+        case .monitoring: return "waveform.path.ecg"
+        case .general: return "gearshape"
+        case .about: return "info.circle"
         }
     }
+}
+
+// MARK: - Observable Store
+
+@MainActor
+private final class SettingsStore: ObservableObject {
+    @Published var showFlag: Bool { didSet { sync(\.showFlag, showFlag) } }
+    @Published var showSpeed: Bool { didSet { sync(\.showSpeed, showSpeed) } }
+    @Published var showArrows: Bool { didSet { sync(\.showArrows, showArrows) } }
+    @Published var showIPInsteadOfFlag: Bool { didSet { sync(\.showIPInsteadOfFlag, showIPInsteadOfFlag) } }
+    @Published var showIPInMenu: Bool { didSet { sync(\.showIPInMenu, showIPInMenu) } }
+    @Published var showCPU: Bool { didSet { sync(\.showCPU, showCPU) } }
+    @Published var showMemory: Bool { didSet { sync(\.showMemory, showMemory) } }
+    @Published var addSwapToMenuBarMemory: Bool { didSet { sync(\.addSwapToMenuBarMemory, addSwapToMenuBarMemory) } }
+    @Published var showSwapInTopProcesses: Bool { didSet { sync(\.showSwapInTopProcesses, showSwapInTopProcesses) } }
+    @Published var showTemperature: Bool { didSet { sync(\.showTemperature, showTemperature) } }
+    @Published var highlightThermalSpikes: Bool { didSet { sync(\.highlightThermalSpikes, highlightThermalSpikes) } }
+    @Published var colorMetrics: Bool { didSet { sync(\.colorMetrics, colorMetrics) } }
+    @Published var batteryDisplayMode: BatteryDisplayMode { didSet { sync(\.batteryDisplayMode, batteryDisplayMode) } }
+    @Published var showBatteryTimeEstimate: Bool { didSet { sync(\.showBatteryTimeEstimate, showBatteryTimeEstimate) } }
+    @Published var lockedInterface: String? { didSet { sync(\.lockedInterface, lockedInterface) } }
+    @Published var temperatureAveragingWindow: Int { didSet { sync(\.temperatureAveragingWindow, temperatureAveragingWindow) } }
+    @Published var energyAveragingWindow: Int { didSet { sync(\.energyAveragingWindow, energyAveragingWindow) } }
+    @Published var energySinceUnplug: Bool { didSet { sync(\.energySinceUnplug, energySinceUnplug) } }
+    @Published var enabledIPProviders: Set<String> { didSet { sync(\.enabledIPProviders, enabledIPProviders) } }
+
+    @Published var selectedTab: SettingsTab = .dashboard
+    @Published var searchText: String = ""
+    @Published var launchAtLogin: Bool
+    @Published var updateAvailable: Bool
+    @Published var interfaces: [(displayName: String, rawName: String?)] = []
+    @Published var providerLatencies: [String: String] = [:]
+    @Published var isTestingProviders = false
+
+    private var isSyncingFromPrefs = false
+    private let providerTester = IPFlagFetcher()
+    private var testGeneration = 0
 
     init() {
-        self.mode = Preferences.shared.batteryDisplayMode
+        let p = Preferences.shared
+        self.showFlag = p.showFlag
+        self.showSpeed = p.showSpeed
+        self.showArrows = p.showArrows
+        self.showIPInsteadOfFlag = p.showIPInsteadOfFlag
+        self.showIPInMenu = p.showIPInMenu
+        self.showCPU = p.showCPU
+        self.showMemory = p.showMemory
+        self.addSwapToMenuBarMemory = p.addSwapToMenuBarMemory
+        self.showSwapInTopProcesses = p.showSwapInTopProcesses
+        self.showTemperature = p.showTemperature
+        self.highlightThermalSpikes = p.highlightThermalSpikes
+        self.colorMetrics = p.colorMetrics
+        self.batteryDisplayMode = p.batteryDisplayMode
+        self.showBatteryTimeEstimate = p.showBatteryTimeEstimate
+        self.lockedInterface = p.lockedInterface
+        self.temperatureAveragingWindow = p.temperatureAveragingWindow
+        self.energyAveragingWindow = p.energyAveragingWindow
+        self.energySinceUnplug = p.energySinceUnplug
+        self.enabledIPProviders = p.enabledIPProviders
+        self.launchAtLogin = SMAppService.mainApp.status == .enabled
+        self.updateAvailable = UpdateChecker.shared.updateAvailable
+        refreshInterfaces()
+
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(preferencesDidChange),
             name: Preferences.changedNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(updateAvailabilityDidChange),
+            name: UpdateChecker.changedNotification,
             object: nil
         )
     }
@@ -27,113 +104,1033 @@ private final class BatteryDisplayModel: ObservableObject {
         NotificationCenter.default.removeObserver(self)
     }
 
+    private func sync<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<Preferences, T>, _ value: T) {
+        guard !isSyncingFromPrefs else { return }
+        if Preferences.shared[keyPath: keyPath] != value {
+            Preferences.shared[keyPath: keyPath] = value
+        }
+    }
+
     @objc private func preferencesDidChange() {
-        let latest = Preferences.shared.batteryDisplayMode
-        if mode != latest {
-            mode = latest
+        isSyncingFromPrefs = true
+        defer { isSyncingFromPrefs = false }
+        let p = Preferences.shared
+        if showFlag != p.showFlag { showFlag = p.showFlag }
+        if showSpeed != p.showSpeed { showSpeed = p.showSpeed }
+        if showArrows != p.showArrows { showArrows = p.showArrows }
+        if showIPInsteadOfFlag != p.showIPInsteadOfFlag { showIPInsteadOfFlag = p.showIPInsteadOfFlag }
+        if showIPInMenu != p.showIPInMenu { showIPInMenu = p.showIPInMenu }
+        if showCPU != p.showCPU { showCPU = p.showCPU }
+        if showMemory != p.showMemory { showMemory = p.showMemory }
+        if addSwapToMenuBarMemory != p.addSwapToMenuBarMemory { addSwapToMenuBarMemory = p.addSwapToMenuBarMemory }
+        if showSwapInTopProcesses != p.showSwapInTopProcesses { showSwapInTopProcesses = p.showSwapInTopProcesses }
+        if showTemperature != p.showTemperature { showTemperature = p.showTemperature }
+        if highlightThermalSpikes != p.highlightThermalSpikes { highlightThermalSpikes = p.highlightThermalSpikes }
+        if colorMetrics != p.colorMetrics { colorMetrics = p.colorMetrics }
+        if batteryDisplayMode != p.batteryDisplayMode { batteryDisplayMode = p.batteryDisplayMode }
+        if showBatteryTimeEstimate != p.showBatteryTimeEstimate { showBatteryTimeEstimate = p.showBatteryTimeEstimate }
+        if lockedInterface != p.lockedInterface { lockedInterface = p.lockedInterface }
+        if temperatureAveragingWindow != p.temperatureAveragingWindow { temperatureAveragingWindow = p.temperatureAveragingWindow }
+        if energyAveragingWindow != p.energyAveragingWindow { energyAveragingWindow = p.energyAveragingWindow }
+        if energySinceUnplug != p.energySinceUnplug { energySinceUnplug = p.energySinceUnplug }
+        if enabledIPProviders != p.enabledIPProviders { enabledIPProviders = p.enabledIPProviders }
+    }
+
+    @objc private func updateAvailabilityDidChange() {
+        updateAvailable = UpdateChecker.shared.updateAvailable
+    }
+
+    func refreshInterfaces() {
+        var list = NetworkInterfaceReader.activeInterfaces().map { (displayName: $0.0, rawName: $0.1) }
+        if let locked = lockedInterface, !list.contains(where: { $0.rawName == locked }) {
+            list.append((displayName: "\(locked) (unavailable)", rawName: locked))
+        }
+        interfaces = list
+    }
+
+    func toggleProvider(_ name: String) {
+        var next = enabledIPProviders
+        if next.contains(name) {
+            guard next.count > 1 else { return }
+            next.remove(name)
+        } else {
+            next.insert(name)
+        }
+        enabledIPProviders = next
+    }
+
+    func testProviders() {
+        testGeneration += 1
+        let generation = testGeneration
+        isTestingProviders = true
+        for provider in IPFlagFetcher.providers {
+            providerLatencies[provider.name] = "Checking…"
+        }
+        var remaining = IPFlagFetcher.providers.count
+        providerTester.testProviders { [weak self] name, result in
+            Task { @MainActor in
+                guard let self = self, self.testGeneration == generation else { return }
+                self.providerLatencies[name] = result
+                remaining -= 1
+                if remaining <= 0 { self.isTestingProviders = false }
+            }
+        }
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+        } catch {
+            launchAtLogin = SMAppService.mainApp.status == .enabled
         }
     }
 }
 
-/// Native SwiftUI segmented picker row for choosing the dashboard battery display mode.
-private struct BatteryDisplayPickerRow: View {
-    @ObservedObject var model: BatteryDisplayModel
-    let leadingPadding: CGFloat
-    let trailingPadding: CGFloat
+// MARK: - Design Tokens & Reusable Components
 
-    private static let ringAndPercentImage: NSImage = {
-        let badge = HStack(spacing: 4) {
-            ZStack {
-                Circle()
-                    .stroke(Color.black.opacity(0.28), lineWidth: 1.5)
-                Circle()
-                    .trim(from: 0, to: 0.82)
-                    .stroke(Color.black, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
-            .frame(width: 11, height: 11)
+private enum Theme {
+    static let canvasBg = Color(nsColor: NSColor(white: 0.095, alpha: 1.0))
+    static let sidebarBg = Color(nsColor: NSColor(white: 0.12, alpha: 1.0))
+    static let cardBg = Color(nsColor: NSColor(white: 0.125, alpha: 1.0))
+    static let cardBorder = Color.white.opacity(0.075)
+    static let divider = Color.white.opacity(0.065)
+    static let textPrimary = Color.white.opacity(0.92)
+    static let textSecondary = Color.white.opacity(0.46)
+    static let textMuted = Color.white.opacity(0.35)
+    static let iconBadgeBg = Color.white.opacity(0.055)
+    static let activePillBg = Color.white.opacity(0.085)
+}
 
-            Text("95%")
-                .font(.system(size: 13, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(Color.black)
-        }
-        .padding(.horizontal, 2)
-        .padding(.vertical, 1)
-
-        let renderer = ImageRenderer(content: badge)
-        renderer.scale = max(2.0, NSScreen.main?.backingScaleFactor ?? 2.0)
-        let image = renderer.nsImage ?? NSImage()
-        image.isTemplate = true
-        return image
-    }()
+/// Sleek pill switch styled like the Search browser settings toggles.
+private struct SleekToggle: View {
+    @Binding var isOn: Bool
+    var disabled: Bool = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text("Battery")
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(Color(nsColor: NSColor(white: 0.88, alpha: 1.0)))
-            Spacer(minLength: 8)
-            Picker("Battery", selection: $model.mode) {
-                Text("Off")
-                    .tag(BatteryDisplayMode.off)
-                Text("95%")
-                    .tag(BatteryDisplayMode.percent)
-                    .accessibilityLabel("Percentage only")
-                Image(nsImage: Self.ringAndPercentImage)
-                    .accessibilityLabel("Ring and percentage")
-                    .tag(BatteryDisplayMode.ringAndPercent)
+        Button {
+            guard !disabled else { return }
+            withAnimation(.easeInOut(duration: 0.16)) {
+                isOn.toggle()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+        } label: {
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(isOn ? Color.white.opacity(0.28) : Color.white.opacity(0.09))
+                    .overlay(
+                        Capsule()
+                            .stroke(isOn ? Color.white.opacity(0.32) : Color.white.opacity(0.14), lineWidth: 1)
+                    )
+                    .frame(width: 34, height: 19)
+
+                Circle()
+                    .fill(isOn ? Color.white : Color.white.opacity(0.55))
+                    .frame(width: 13, height: 13)
+                    .padding(3)
+            }
+            .contentShape(Rectangle())
         }
-        .padding(.leading, leadingPadding)
-        .padding(.trailing, trailingPadding)
+        .buttonStyle(.plain)
+        .opacity(disabled ? 0.35 : 1.0)
+        .allowsHitTesting(!disabled)
     }
 }
 
-/// Native AppKit switch: keyboard focus, VoiceOver and appearance are provided by macOS.
-final class NativeToggle: NSSwitch {
-    var onToggle: ((Bool) -> Void)?
-    var isOn: Bool {
-        get { state == .on }
-        set { state = newValue ? .on : .off }
+private struct IconBadge: View {
+    let systemName: String
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Theme.iconBadgeBg)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(Color.white.opacity(0.06), lineWidth: 0.5)
+                )
+            Image(systemName: systemName)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.75))
+        }
+        .frame(width: 26, height: 26)
     }
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        target = self
-        action = #selector(changed)
+}
+
+private struct SettingsCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            content
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Theme.cardBg)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Theme.cardBorder, lineWidth: 1)
+        )
     }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    @objc private func changed() { onToggle?(isOn) }
+}
+
+private struct CardDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Theme.divider)
+            .frame(height: 1)
+            .padding(.leading, 14)
+            .padding(.trailing, 14)
+    }
+}
+
+private struct SectionHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(title.uppercased())
+            .font(.system(size: 10, weight: .semibold))
+            .tracking(0.8)
+            .foregroundStyle(Theme.textMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 4)
+            .padding(.top, 6)
+    }
+}
+
+private struct ToggleRow: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    @Binding var isOn: Bool
+    var disabled: Bool = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            IconBadge(systemName: icon)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(disabled ? Theme.textSecondary : Theme.textPrimary)
+                Text(subtitle)
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 12)
+            SleekToggle(isOn: $isOn, disabled: disabled)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
+}
+
+private struct SubToggleRow: View {
+    let title: String
+    @Binding var isOn: Bool
+    var disabled: Bool = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.system(size: 12, weight: .regular))
+                .foregroundStyle(disabled ? Theme.textMuted : Theme.textPrimary.opacity(0.85))
+            Spacer(minLength: 12)
+            SleekToggle(isOn: $isOn, disabled: disabled)
+        }
+        .padding(.leading, 52)
+        .padding(.trailing, 14)
+        .padding(.top, 2)
+        .padding(.bottom, 11)
+    }
+}
+
+// MARK: - Visual Battery Mode Preview Cards (Search-Browser Style)
+
+private struct BatteryPreviewCardsSection: View {
+    @ObservedObject var store: SettingsStore
+
+    private struct Option: Identifiable {
+        let mode: BatteryDisplayMode
+        let label: String
+        var id: Int { mode.rawValue }
+    }
+
+    private let options: [Option] = [
+        Option(mode: .off, label: "Off"),
+        Option(mode: .percent, label: "Percent"),
+        Option(mode: .ringAndPercent, label: "Ring & %")
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                IconBadge(systemName: "battery.75")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Battery Indicator")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("Choose how battery status appears in the Live Activity header")
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+
+            HStack(spacing: 12) {
+                ForEach(options) { option in
+                    let isSelected = store.batteryDisplayMode == option.mode
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.14)) {
+                            store.batteryDisplayMode = option.mode
+                        }
+                    } label: {
+                        VStack(spacing: 7) {
+                            BatteryCardThumbnail(mode: option.mode, isSelected: isSelected)
+                            Text(option.label)
+                                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                                .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.leading, 38)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+    }
+}
+
+private struct BatteryCardThumbnail: View {
+    let mode: BatteryDisplayMode
+    let isSelected: Bool
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(nsColor: NSColor(white: 0.16, alpha: 1.0)))
+
+            // Miniature popover window inside the card
+            VStack(spacing: 0) {
+                HStack(spacing: 3) {
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(Color.white.opacity(0.32))
+                        .frame(width: 28, height: 3.5)
+                    Spacer()
+                    switch mode {
+                    case .off:
+                        EmptyView()
+                    case .percent:
+                        Text("88%")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color(nsColor: .systemGreen))
+                    case .ringAndPercent:
+                        HStack(spacing: 3) {
+                            ZStack {
+                                Circle()
+                                    .stroke(Color.white.opacity(0.16), lineWidth: 1.4)
+                                Circle()
+                                    .trim(from: 0, to: 0.82)
+                                    .stroke(Color(nsColor: .systemGreen), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                            }
+                            .frame(width: 9.5, height: 9.5)
+                            Text("88%")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(Color(nsColor: .systemGreen))
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.07))
+                    .frame(height: 0.5)
+
+                // Subtle miniature process bars underneath
+                VStack(spacing: 5) {
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 1.5).fill(Color.white.opacity(0.14)).frame(width: 24, height: 3)
+                        RoundedRectangle(cornerRadius: 1.5).fill(Color.cyan.opacity(0.55)).frame(width: 34, height: 3)
+                        Spacer()
+                    }
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 1.5).fill(Color.white.opacity(0.10)).frame(width: 20, height: 3)
+                        RoundedRectangle(cornerRadius: 1.5).fill(Color.cyan.opacity(0.35)).frame(width: 22, height: 3)
+                        Spacer()
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+
+                Spacer()
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color(nsColor: NSColor(white: 0.115, alpha: 1.0)))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+                    )
+            )
+            .padding(6)
+        }
+        .frame(width: 112, height: 64)
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(
+                    isSelected ? Color.white.opacity(0.85) : Color.white.opacity(0.10),
+                    lineWidth: isSelected ? 1.5 : 1.0
+                )
+        )
+    }
+}
+
+// MARK: - Root Settings View
+
+private struct FlagshipSettingsRootView: View {
+    @ObservedObject var store: SettingsStore
+    let onResetDefaults: () -> Void
+    let onOpenReleases: () -> Void
+
+    private var trimmedSearch: String {
+        store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+            Rectangle()
+                .fill(Theme.divider)
+                .frame(width: 1)
+            detailPane
+        }
+        .background(Theme.canvasBg)
+        .preferredColorScheme(.dark)
+    }
+
+    // MARK: Sidebar
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Settings")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.horizontal, 14)
+                .padding(.top, 36)
+                .padding(.bottom, 10)
+
+            // Search box
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.textMuted)
+                TextField("Find a setting", text: $store.searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textPrimary)
+                if !store.searchText.isEmpty {
+                    Button {
+                        store.searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.white.opacity(0.05))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(Color.white.opacity(0.08), lineWidth: 0.75)
+                    )
+            )
+            .padding(.horizontal, 10)
+            .padding(.bottom, 14)
+
+            // Main categories
+            VStack(spacing: 2) {
+                ForEach([SettingsTab.menuBar, .dashboard, .monitoring, .general]) { tab in
+                    sidebarRow(tab)
+                }
+            }
+            .padding(.horizontal, 8)
+
+            Spacer()
+
+            Rectangle()
+                .fill(Theme.divider)
+                .frame(height: 1)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+
+            VStack(spacing: 2) {
+                sidebarRow(.about, showDot: store.updateAvailable)
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 12)
+        }
+        .frame(width: 196)
+        .background(Theme.sidebarBg)
+    }
+
+    private func sidebarRow(_ tab: SettingsTab, showDot: Bool = false) -> some View {
+        let isActive = trimmedSearch.isEmpty && store.selectedTab == tab
+        return Button {
+            store.searchText = ""
+            store.selectedTab = tab
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: tab.icon)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(isActive ? Theme.textPrimary : Theme.textSecondary)
+                    .frame(width: 16)
+                Text(tab.rawValue)
+                    .font(.system(size: 12.5, weight: isActive ? .medium : .regular))
+                    .foregroundStyle(isActive ? Theme.textPrimary : Theme.textPrimary.opacity(0.75))
+                Spacer()
+                if showDot {
+                    Circle()
+                        .fill(Color(nsColor: .systemBlue))
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isActive ? Theme.activePillBg : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Detail Pane
+
+    private var detailPane: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if !trimmedSearch.isEmpty {
+                    searchResultsView
+                } else {
+                    switch store.selectedTab {
+                    case .menuBar: menuBarPage
+                    case .dashboard: dashboardPage
+                    case .monitoring: monitoringPage
+                    case .general: generalPage
+                    case .about: aboutPage
+                    }
+                }
+            }
+            .padding(.horizontal, 28)
+            .padding(.top, 32)
+            .padding(.bottom, 28)
+            .frame(maxWidth: 520, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    private func pageTitle(_ tab: SettingsTab) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: tab.icon)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.textSecondary)
+            Text(tab.rawValue)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+        }
+        .padding(.bottom, 4)
+    }
+
+    // MARK: - Menu Bar Page
+
+    private var menuBarPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            pageTitle(.menuBar)
+
+            SectionHeader(title: "Network & IP")
+            SettingsCard {
+                ToggleRow(
+                    icon: "flag",
+                    title: "Show Country Flag",
+                    subtitle: "Display your current IP country flag in the menu bar",
+                    isOn: $store.showFlag
+                )
+                CardDivider()
+                ToggleRow(
+                    icon: "network",
+                    title: "Show IP Instead of Flag",
+                    subtitle: "Replace the flag icon with your external IP address",
+                    isOn: $store.showIPInsteadOfFlag
+                )
+                CardDivider()
+                ToggleRow(
+                    icon: "arrow.up.arrow.down",
+                    title: "Show Network Speed",
+                    subtitle: "Live download and upload throughput in the menu bar",
+                    isOn: $store.showSpeed
+                )
+                SubToggleRow(
+                    title: "Show direction arrows (↓ / ↑)",
+                    isOn: $store.showArrows,
+                    disabled: !store.showSpeed
+                )
+            }
+
+            SectionHeader(title: "System Metrics")
+            SettingsCard {
+                ToggleRow(
+                    icon: "cpu",
+                    title: "Show CPU Usage",
+                    subtitle: "Display current total CPU load percentage",
+                    isOn: $store.showCPU
+                )
+                CardDivider()
+                ToggleRow(
+                    icon: "memorychip",
+                    title: "Show Memory Usage",
+                    subtitle: "Display active RAM consumption in gigabytes",
+                    isOn: $store.showMemory
+                )
+                SubToggleRow(
+                    title: "Add Swap to Menu Bar Memory",
+                    isOn: $store.addSwapToMenuBarMemory,
+                    disabled: !store.showMemory
+                )
+                CardDivider()
+                ToggleRow(
+                    icon: "thermometer.medium",
+                    title: "Show CPU Temperature",
+                    subtitle: "Display smoothed processor thermal reading",
+                    isOn: $store.showTemperature
+                )
+                SubToggleRow(
+                    title: "Highlight Thermal Bursts",
+                    isOn: $store.highlightThermalSpikes,
+                    disabled: !store.showTemperature
+                )
+                CardDivider()
+                ToggleRow(
+                    icon: "paintpalette",
+                    title: "Color System Metrics",
+                    subtitle: "Tint CPU, RAM, and temperature values based on load",
+                    isOn: $store.colorMetrics
+                )
+            }
+        }
+    }
+
+    // MARK: - Dashboard Page
+
+    private var dashboardPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            pageTitle(.dashboard)
+
+            SectionHeader(title: "Battery")
+            SettingsCard {
+                BatteryPreviewCardsSection(store: store)
+                SubToggleRow(
+                    title: "Show Battery Time Estimate",
+                    isOn: $store.showBatteryTimeEstimate,
+                    disabled: store.batteryDisplayMode == .off
+                )
+            }
+
+            SectionHeader(title: "Popover Content")
+            SettingsCard {
+                ToggleRow(
+                    icon: "globe",
+                    title: "Show IP in Menu",
+                    subtitle: "Display your public IP address inside the dropdown menu",
+                    isOn: $store.showIPInMenu
+                )
+                CardDivider()
+                ToggleRow(
+                    icon: "internaldrive",
+                    title: "Show Swap in RAM Processes",
+                    subtitle: "Show current Swap usage next to TOP PROCESSES on the RAM tab",
+                    isOn: $store.showSwapInTopProcesses
+                )
+            }
+        }
+    }
+
+    // MARK: - Monitoring Page
+
+    private var monitoringPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            pageTitle(.monitoring)
+
+            SectionHeader(title: "Sensors & Sampling")
+            SettingsCard {
+                // Lock Interface
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "cable.connector")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Lock Interface")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text("Pin network speed tracking to a specific interface")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer(minLength: 12)
+                    Picker("", selection: $store.lockedInterface) {
+                        ForEach(store.interfaces, id: \.displayName) { iface in
+                            Text(iface.displayName).tag(iface.rawName)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 156)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .onAppear { store.refreshInterfaces() }
+
+                CardDivider()
+
+                // CPU Temp Smoothing
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "thermometer.sun")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("CPU Temp Smoothing")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text("Rolling average window for temperature readings")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer(minLength: 12)
+                    Picker("", selection: $store.temperatureAveragingWindow) {
+                        Text("15s (Default)").tag(15)
+                        Text("10s Average").tag(10)
+                        Text("30s Average").tag(30)
+                        Text("Instant (1s)").tag(1)
+                    }
+                    .labelsHidden()
+                    .frame(width: 156)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+
+                CardDivider()
+
+                // Energy Window
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "bolt.fill")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Energy Window")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(store.energySinceUnplug ? Theme.textSecondary : Theme.textPrimary)
+                        Text("Time span used to rank Top Energy processes")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer(minLength: 12)
+                    Picker("", selection: $store.energyAveragingWindow) {
+                        Text("30 Minutes").tag(1800)
+                        Text("1 Hour (Default)").tag(3600)
+                        Text("2 Hours").tag(7200)
+                        Text("3 Hours").tag(10800)
+                        Text("5 Hours").tag(18000)
+                        Text("10 Hours").tag(36000)
+                    }
+                    .labelsHidden()
+                    .frame(width: 156)
+                    .disabled(store.energySinceUnplug)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 11)
+                .padding(.bottom, 6)
+
+                SubToggleRow(
+                    title: "Count energy since Mac was unplugged",
+                    isOn: $store.energySinceUnplug
+                )
+            }
+
+            HStack {
+                SectionHeader(title: "Country Lookup Services")
+                Spacer()
+                Button {
+                    store.testProviders()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 10, weight: .medium))
+                        Text(store.isTestingProviders ? "Checking…" : "Check latency")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(Theme.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .disabled(store.isTestingProviders)
+                .padding(.top, 6)
+            }
+
+            SettingsCard {
+                ForEach(Array(IPFlagFetcher.providers.enumerated()), id: \.element.name) { idx, provider in
+                    if idx > 0 { CardDivider() }
+                    let isEnabled = store.enabledIPProviders.contains(provider.name)
+                    let isLastActive = isEnabled && store.enabledIPProviders.count <= 1
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "server.rack")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(provider.name)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(Theme.textPrimary)
+                            if let status = store.providerLatencies[provider.name] {
+                                Text(status)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
+                        }
+                        Spacer()
+                        SleekToggle(
+                            isOn: Binding(
+                                get: { store.enabledIPProviders.contains(provider.name) },
+                                set: { _ in store.toggleProvider(provider.name) }
+                            ),
+                            disabled: isLastActive
+                        )
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                }
+            }
+            .onAppear {
+                if store.providerLatencies.isEmpty { store.testProviders() }
+            }
+        }
+    }
+
+    // MARK: - General Page
+
+    private var generalPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            pageTitle(.general)
+
+            SectionHeader(title: "Startup")
+            SettingsCard {
+                ToggleRow(
+                    icon: "power",
+                    title: "Launch at Login",
+                    subtitle: "Automatically start Flagship when you sign in to macOS",
+                    isOn: Binding(
+                        get: { store.launchAtLogin },
+                        set: { store.setLaunchAtLogin($0) }
+                    )
+                )
+            }
+
+            SectionHeader(title: "Reset")
+            SettingsCard {
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "arrow.counterclockwise")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reset to Defaults")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text("Restore all appearance and monitoring preferences")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer(minLength: 12)
+                    Button("Reset…") {
+                        onResetDefaults()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+            }
+        }
+    }
+
+    // MARK: - About Page
+
+    private var aboutPage: some View {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.3.4"
+        return VStack(alignment: .leading, spacing: 14) {
+            pageTitle(.about)
+
+            SettingsCard {
+                VStack(spacing: 10) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 64, height: 64)
+
+                    Text("Flagship")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+
+                    HStack(spacing: 8) {
+                        Text("v\(version)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.textSecondary)
+
+                        if store.updateAvailable {
+                            Button {
+                                onOpenReleases()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "arrow.down")
+                                        .font(.system(size: 8.5, weight: .semibold))
+                                    Text("Update App")
+                                        .font(.system(size: 10, weight: .medium))
+                                }
+                                .foregroundStyle(Color(nsColor: NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .overlay(
+                                    Capsule()
+                                        .stroke(Color(nsColor: .systemBlue).opacity(0.55), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    HStack(spacing: 4) {
+                        Text("Developed by")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.textMuted)
+                        Button("BeNDYGo") {
+                            NSWorkspace.shared.open(URL(string: "https://github.com/BeNDYGo")!)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color(nsColor: .systemBlue))
+                    }
+                    .padding(.top, 4)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+            }
+        }
+    }
+
+    // MARK: - Search Results
+
+    private func matches(_ keywords: String...) -> Bool {
+        keywords.contains { $0.lowercased().contains(trimmedSearch) }
+    }
+
+    private var searchResultsView: some View {
+        let q = trimmedSearch
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Results for \"\(store.searchText)\"")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+
+            if matches("battery", "ring", "percent", "time", "estimate", "charge") {
+                SettingsCard {
+                    BatteryPreviewCardsSection(store: store)
+                    SubToggleRow(
+                        title: "Show Battery Time Estimate",
+                        isOn: $store.showBatteryTimeEstimate,
+                        disabled: store.batteryDisplayMode == .off
+                    )
+                }
+            }
+
+            SettingsCard {
+                var shownAny = false
+                if matches("country", "flag") {
+                    let _ = (shownAny = true)
+                    ToggleRow(icon: "flag", title: "Show Country Flag", subtitle: "Display IP country flag in menu bar", isOn: $store.showFlag)
+                }
+                if matches("ip", "flag", "address") {
+                    if shownAny { CardDivider() }
+                    let _ = (shownAny = true)
+                    ToggleRow(icon: "network", title: "Show IP Instead of Flag", subtitle: "Replace flag with external IP", isOn: $store.showIPInsteadOfFlag)
+                }
+                if matches("ip", "menu", "popover") {
+                    if shownAny { CardDivider() }
+                    let _ = (shownAny = true)
+                    ToggleRow(icon: "globe", title: "Show IP in Menu", subtitle: "Show public IP inside dropdown", isOn: $store.showIPInMenu)
+                }
+                if matches("network", "speed", "arrows") {
+                    if shownAny { CardDivider() }
+                    let _ = (shownAny = true)
+                    ToggleRow(icon: "arrow.up.arrow.down", title: "Show Network Speed", subtitle: "Download / upload throughput", isOn: $store.showSpeed)
+                    SubToggleRow(title: "Show direction arrows (↓ / ↑)", isOn: $store.showArrows, disabled: !store.showSpeed)
+                }
+                if matches("cpu", "usage", "processor") {
+                    if shownAny { CardDivider() }
+                    let _ = (shownAny = true)
+                    ToggleRow(icon: "cpu", title: "Show CPU Usage", subtitle: "Display total CPU load", isOn: $store.showCPU)
+                }
+                if matches("memory", "ram", "swap") {
+                    if shownAny { CardDivider() }
+                    let _ = (shownAny = true)
+                    ToggleRow(icon: "memorychip", title: "Show Memory Usage", subtitle: "Display active RAM usage", isOn: $store.showMemory)
+                    SubToggleRow(title: "Add Swap to Menu Bar Memory", isOn: $store.addSwapToMenuBarMemory, disabled: !store.showMemory)
+                    CardDivider()
+                    ToggleRow(icon: "internaldrive", title: "Show Swap in RAM Processes", subtitle: "Show Swap next to TOP PROCESSES", isOn: $store.showSwapInTopProcesses)
+                }
+                if matches("temperature", "temp", "thermal", "burst", "cpu") {
+                    if shownAny { CardDivider() }
+                    let _ = (shownAny = true)
+                    ToggleRow(icon: "thermometer.medium", title: "Show CPU Temperature", subtitle: "Display smoothed CPU temperature", isOn: $store.showTemperature)
+                    SubToggleRow(title: "Highlight Thermal Bursts", isOn: $store.highlightThermalSpikes, disabled: !store.showTemperature)
+                }
+                if matches("color", "metrics") {
+                    if shownAny { CardDivider() }
+                    let _ = (shownAny = true)
+                    ToggleRow(icon: "paintpalette", title: "Color System Metrics", subtitle: "Tint metrics by load", isOn: $store.colorMetrics)
+                }
+                if matches("login", "launch", "startup") {
+                    if shownAny { CardDivider() }
+                    let _ = (shownAny = true)
+                    ToggleRow(
+                        icon: "power",
+                        title: "Launch at Login",
+                        subtitle: "Start Flagship automatically",
+                        isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) })
+                    )
+                }
+                if matches("energy", "unplug", "battery") {
+                    if shownAny { CardDivider() }
+                    let _ = (shownAny = true)
+                    ToggleRow(icon: "bolt.fill", title: "Count Energy Since Unplug", subtitle: "Track energy usage from unplug time", isOn: $store.energySinceUnplug)
+                }
+                if !shownAny && !matches("battery", "ring", "percent", "time", "estimate", "charge") {
+                    Text("No settings match \"\(q)\"")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 20)
+                }
+            }
+        }
+    }
 }
 
 // MARK: - Settings Window Controller
 
-class SettingsWindowController: NSWindowController, NSMenuDelegate {
-
-    private var flagToggle: NativeToggle!
-    private var speedToggle: NativeToggle!
-    private var arrowsToggle: NativeToggle!
-    private var ipToggle: NativeToggle!
-    private var loginToggle: NativeToggle!
-    private var interfaceDropdown: NSPopUpButton!
-    private let providerTester = IPFlagFetcher()
-    private var providerMenu: NSMenu!
-    private var testGeneration = 0
-    private var updateButton: NSButton?
-    private let batteryDisplayModel = BatteryDisplayModel()
+class SettingsWindowController: NSWindowController {
+    private let store = SettingsStore()
 
     convenience init() {
-        let windowWidth: CGFloat = 380
-        let contentHeight: CGFloat = 992
-        let screenVisible = NSScreen.main?.visibleFrame.height ?? 900
-        let windowHeight = min(contentHeight, screenVisible - 60)
-
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: windowWidth, height: windowHeight),
-            styleMask: [.titled, .closable, .fullSizeContentView],
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 540),
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -142,397 +1139,22 @@ class SettingsWindowController: NSWindowController, NSMenuDelegate {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
-        window.backgroundColor = NSColor(white: 0.11, alpha: 1.0)
+        window.backgroundColor = NSColor(white: 0.095, alpha: 1.0)
         window.center()
         window.level = .normal
         window.appearance = NSAppearance(named: .darkAqua)
 
         self.init(window: window)
 
-        let scrollView = NSScrollView(frame: window.contentView!.bounds)
-        scrollView.autoresizingMask = [.width, .height]
-        scrollView.drawsBackground = false
-        scrollView.scrollerStyle = .overlay
-        scrollView.hasVerticalScroller = contentHeight > windowHeight
-        scrollView.hasHorizontalScroller = false
-        scrollView.autohidesScrollers = true
-
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: contentHeight))
-        scrollView.documentView = content
-        window.contentView!.addSubview(scrollView)
-        setupUI(in: content)
-        if contentHeight > windowHeight {
-            content.scroll(NSPoint(x: 0, y: contentHeight - scrollView.contentSize.height))
-        }
-    }
-
-    private func setupUI(in contentView: NSView) {
-        let prefs = Preferences.shared
-        let w = contentView.bounds.width
-        let padding: CGFloat = 20
-
-        var y: CGFloat = contentView.bounds.height - 24
-
-        // ── App Icon ──
-        let iconSize: CGFloat = 56
-        let iconView = NSImageView(frame: NSRect(x: (w - iconSize) / 2, y: y - iconSize, width: iconSize, height: iconSize))
-        iconView.image = NSApp.applicationIconImage
-        iconView.imageScaling = .scaleProportionallyUpOrDown
-        iconView.imageFrameStyle = .none
-        contentView.addSubview(iconView)
-        y -= iconSize + 6
-
-        // ── App Name ──
-        let nameLabel = label("Flagship", size: 14, weight: .semibold, color: .white)
-        nameLabel.frame = NSRect(x: 0, y: y - 18, width: w, height: 18)
-        nameLabel.alignment = .center
-        contentView.addSubview(nameLabel)
-        y -= 22
-
-        // ── Version ──
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.3.4"
-        let vLabel = label("v\(version)", size: 11, weight: .regular, color: NSColor(white: 0.5, alpha: 1.0))
-        vLabel.frame = NSRect(x: 0, y: y - 14, width: w, height: 14)
-        vLabel.alignment = .center
-        contentView.addSubview(vLabel)
-        let updateButton = UpdateChecker.makeButton()
-        let updateSize = updateButton.fittingSize
-        updateButton.frame = NSRect(x: w / 2 + 28, y: y - 16, width: ceil(updateSize.width), height: ceil(updateSize.height))
-        updateButton.isHidden = !UpdateChecker.shared.updateAvailable
-        contentView.addSubview(updateButton)
-        self.updateButton = updateButton
-        NotificationCenter.default.addObserver(self, selector: #selector(updateAvailabilityChanged), name: UpdateChecker.changedNotification, object: nil)
-        y -= 22
-
-        // ── Separator ──
-        contentView.addSubview(makeSep(y: y))
-        y -= 14
-
-        // ── Appearance Section ──
-        let sectionLabel = label("APPEARANCE", size: 10, weight: .medium, color: NSColor(white: 0.45, alpha: 1.0))
-        sectionLabel.frame = NSRect(x: padding, y: y - 12, width: 200, height: 12)
-        contentView.addSubview(sectionLabel)
-        y -= 20
-
-        // Toggles
-        flagToggle = addToggle(to: contentView, y: &y, padding: padding, label: "Show Country Flag", isOn: prefs.showFlag) { prefs.showFlag = $0 }
-        speedToggle = addToggle(to: contentView, y: &y, padding: padding, label: "Show Network Speed", isOn: prefs.showSpeed) { [weak self] isOn in
-            prefs.showSpeed = isOn
-            self?.arrowsToggle.isEnabled = isOn
-        }
-        arrowsToggle = addToggle(to: contentView, y: &y, padding: padding, label: "Show Arrows", isOn: prefs.showArrows) { prefs.showArrows = $0 }
-        arrowsToggle.isEnabled = prefs.showSpeed
-        ipToggle = addToggle(to: contentView, y: &y, padding: padding, label: "Show IP Instead of Flag", isOn: prefs.showIPInsteadOfFlag) { prefs.showIPInsteadOfFlag = $0 }
-        _ = addToggle(to: contentView, y: &y, padding: padding, label: "Show IP in Menu", isOn: prefs.showIPInMenu) { prefs.showIPInMenu = $0 }
-        _ = addToggle(to: contentView, y: &y, padding: padding, label: "Show CPU Usage", isOn: prefs.showCPU) { prefs.showCPU = $0 }
-        _ = addToggle(to: contentView, y: &y, padding: padding, label: "Show Memory Usage", isOn: prefs.showMemory) { prefs.showMemory = $0 }
-        _ = addToggle(to: contentView, y: &y, padding: padding, label: "Add Swap to Menu Bar Memory", isOn: prefs.addSwapToMenuBarMemory) { prefs.addSwapToMenuBarMemory = $0 }
-        _ = addToggle(to: contentView, y: &y, padding: padding, label: "Show Swap in RAM Processes", isOn: prefs.showSwapInTopProcesses) { prefs.showSwapInTopProcesses = $0 }
-        _ = addToggle(to: contentView, y: &y, padding: padding, label: "Show CPU Temperature", isOn: prefs.showTemperature) { prefs.showTemperature = $0 }
-        _ = addToggle(to: contentView, y: &y, padding: padding, label: "Highlight Thermal Bursts", isOn: prefs.highlightThermalSpikes) { prefs.highlightThermalSpikes = $0 }
-        _ = addToggle(to: contentView, y: &y, padding: padding, label: "Color System Metrics", isOn: prefs.colorMetrics) { prefs.colorMetrics = $0 }
-
-        // Native SwiftUI segmented picker for dashboard battery display mode
-        let batteryRow = NSHostingView(
-            rootView: BatteryDisplayPickerRow(
-                model: batteryDisplayModel,
-                leadingPadding: padding + 30,
-                trailingPadding: padding
-            )
+        let rootView = FlagshipSettingsRootView(
+            store: store,
+            onResetDefaults: { [weak self] in self?.resetDefaults() },
+            onOpenReleases: { NSWorkspace.shared.open(UpdateChecker.releasesURL) }
         )
-        batteryRow.frame = NSRect(x: 0, y: y - 25, width: w, height: 28)
-        contentView.addSubview(batteryRow)
-        y -= 36
-        _ = addToggle(to: contentView, y: &y, padding: padding, label: "Show Battery Time Estimate", isOn: prefs.showBatteryTimeEstimate) { prefs.showBatteryTimeEstimate = $0 }
-
-        y -= 4
-        contentView.addSubview(makeSep(y: y))
-        y -= 14
-
-        // ── Behavior Section ──
-        let bLabel = label("BEHAVIOR", size: 10, weight: .medium, color: NSColor(white: 0.45, alpha: 1.0))
-        bLabel.frame = NSRect(x: padding, y: y - 12, width: 200, height: 12)
-        contentView.addSubview(bLabel)
-        y -= 20
-
-        // Login toggle
-        loginToggle = addToggle(to: contentView, y: &y, padding: padding, label: "Launch at Login", isOn: SMAppService.mainApp.status == .enabled) { [weak self] isOn in
-            self?.handleLoginToggle(isOn)
-        }
-
-        // ── Monitoring Section (Interface Lock) ──
-        y -= 4
-        contentView.addSubview(makeSep(y: y))
-        y -= 14
-
-        let monLabel = label("MONITORING", size: 10, weight: .medium, color: NSColor(white: 0.45, alpha: 1.0))
-        monLabel.frame = NSRect(x: padding, y: y - 12, width: 200, height: 12)
-        contentView.addSubview(monLabel)
-        y -= 22
-
-        let intLabel = label("Lock Interface", size: 13, weight: .regular, color: NSColor(white: 0.85, alpha: 1.0))
-        intLabel.frame = NSRect(x: padding, y: y - 18, width: 200, height: 16)
-        contentView.addSubview(intLabel)
-
-        let interfaces = getMonitoredInterfaces()
-        interfaceDropdown = NSPopUpButton(frame: NSRect(x: w - padding - 160, y: y - 22, width: 160, height: 24))
-        interfaceDropdown.font = NSFont.systemFont(ofSize: 11)
-        for (displayName, rawName) in interfaces {
-            let item = NSMenuItem(title: displayName, action: nil, keyEquivalent: "")
-            item.representedObject = rawName
-            interfaceDropdown.menu?.addItem(item)
-        }
-        interfaceDropdown.target = self
-        interfaceDropdown.action = #selector(interfaceChanged)
-        let locked = prefs.lockedInterface
-        if let locked = locked {
-            if !(interfaceDropdown.menu?.items.contains { $0.representedObject as? String == locked } ?? false) {
-                let item = NSMenuItem(title: "\(locked) (unavailable)", action: nil, keyEquivalent: "")
-                item.representedObject = locked
-                interfaceDropdown.menu?.addItem(item)
-            }
-            for (i, item) in (interfaceDropdown.menu?.items ?? []).enumerated() {
-                if item.representedObject as? String == locked {
-                    interfaceDropdown.selectItem(at: i)
-                    break
-                }
-            }
-        } else {
-            interfaceDropdown.selectItem(at: 0)
-        }
-        contentView.addSubview(interfaceDropdown)
-        y -= 36
-
-        let tempLabel = label("CPU Temp Smoothing", size: 13, weight: .regular, color: NSColor(white: 0.85, alpha: 1.0))
-        tempLabel.frame = NSRect(x: padding, y: y - 18, width: 200, height: 16)
-        contentView.addSubview(tempLabel)
-
-        let tempDropdown = NSPopUpButton(frame: NSRect(x: w - padding - 160, y: y - 22, width: 160, height: 24))
-        tempDropdown.font = NSFont.systemFont(ofSize: 11)
-        let windows: [(String, Int)] = [
-            ("15s (Default)", 15),
-            ("10s Average", 10),
-            ("30s Average", 30),
-            ("Instant (1s)", 1)
-        ]
-        for (name, val) in windows {
-            let item = NSMenuItem(title: name, action: #selector(tempSmoothingChanged(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = val
-            tempDropdown.menu?.addItem(item)
-        }
-        let curWindow = prefs.temperatureAveragingWindow
-        if let idx = windows.firstIndex(where: { $0.1 == curWindow }) {
-            tempDropdown.selectItem(at: idx)
-        } else {
-            tempDropdown.selectItem(at: 0)
-        }
-        contentView.addSubview(tempDropdown)
-        y -= 36
-
-        let energyLabel = label("Energy Window", size: 13, weight: .regular, color: NSColor(white: 0.85, alpha: 1.0))
-        energyLabel.frame = NSRect(x: padding, y: y - 18, width: 200, height: 16)
-        contentView.addSubview(energyLabel)
-
-        let energyDropdown = NSPopUpButton(frame: NSRect(x: w - padding - 160, y: y - 22, width: 160, height: 24))
-        energyDropdown.font = NSFont.systemFont(ofSize: 11)
-        let energyWindows: [(String, Int)] = [
-            ("1 Hour (Default)", 3600),
-            ("30 Minutes", 1800),
-            ("2 Hours", 7200),
-            ("3 Hours", 10800),
-            ("5 Hours", 18000),
-            ("10 Hours", 36000)
-        ]
-        for (name, val) in energyWindows {
-            let item = NSMenuItem(title: name, action: #selector(energySmoothingChanged(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = val
-            energyDropdown.menu?.addItem(item)
-        }
-        let curEnergyWindow = prefs.energyAveragingWindow
-        if let idx = energyWindows.firstIndex(where: { $0.1 == curEnergyWindow }) {
-            energyDropdown.selectItem(at: idx)
-        } else {
-            energyDropdown.selectItem(at: 0)
-        }
-        contentView.addSubview(energyDropdown)
-        y -= 36
-
-        energyDropdown.isEnabled = !prefs.energySinceUnplug
-        _ = addToggle(to: contentView, y: &y, padding: padding, label: "Energy: Count Since Unplug", isOn: prefs.energySinceUnplug) { isOn in
-            prefs.energySinceUnplug = isOn
-            energyDropdown.isEnabled = !isOn
-        }
-
-        // ── Country lookup providers ──
-        y -= 4
-        contentView.addSubview(makeSep(y: y))
-        y -= 14
-        let providersLabel = label("Country Services", size: 13, weight: .regular, color: NSColor(white: 0.85, alpha: 1.0))
-        providersLabel.frame = NSRect(x: padding, y: y - 18, width: 140, height: 16)
-        contentView.addSubview(providersLabel)
-        let providerDropdown = NSPopUpButton(frame: NSRect(x: w - padding - 160, y: y - 22, width: 160, height: 24), pullsDown: true)
-        providerDropdown.font = NSFont.systemFont(ofSize: 11)
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        menu.delegate = self
-        menu.addItem(NSMenuItem(title: "Choose Services", action: nil, keyEquivalent: ""))
-        for provider in IPFlagFetcher.providers {
-            let item = NSMenuItem(title: provider.name, action: #selector(providerChanged(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = provider.name
-            menu.addItem(item)
-        }
-        providerMenu = menu
-        providerDropdown.menu = menu
-        contentView.addSubview(providerDropdown)
-        updateProviderChecks()
-        y -= 36
-
-        // ── Reset Button ──
-        y -= 6
-        let resetBtn = NSButton(frame: NSRect(x: w - padding - 120, y: y - 28, width: 120, height: 28))
-        resetBtn.title = "Reset to Defaults"
-        resetBtn.bezelStyle = .rounded
-        resetBtn.font = NSFont.systemFont(ofSize: 11)
-        resetBtn.target = self
-        resetBtn.action = #selector(resetDefaults)
-        contentView.addSubview(resetBtn)
-        y -= 40
-
-        // ── Footer (clickable link) ──
-        let footerField = NSTextField(frame: NSRect(x: 0, y: 10, width: w, height: 16))
-        footerField.isEditable = false
-        footerField.isBordered = false
-        footerField.drawsBackground = false
-        footerField.alignment = .center
-        let centeredStyle = NSMutableParagraphStyle()
-        centeredStyle.alignment = .center
-        let prefix = NSMutableAttributedString(string: "Developed by ",
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 10, weight: .regular),
-                .foregroundColor: NSColor(white: 0.4, alpha: 1.0),
-                .paragraphStyle: centeredStyle
-            ])
-        let linkAttr = NSMutableAttributedString(string: "BeNDYGo",
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 10, weight: .medium),
-                .foregroundColor: NSColor(calibratedRed: 0.2, green: 0.6, blue: 1.0, alpha: 1.0),
-                .link: URL(string: "https://github.com/BeNDYGo")! as NSURL,
-                .cursor: NSCursor.pointingHand,
-                .paragraphStyle: centeredStyle
-            ])
-        prefix.append(linkAttr)
-        footerField.attributedStringValue = prefix
-        footerField.allowsEditingTextAttributes = true
-        footerField.isSelectable = true
-        contentView.addSubview(footerField)
-    }
-
-    // MARK: - Helpers
-
-    private func label(_ text: String, size: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSTextField {
-        let l = NSTextField(labelWithString: text)
-        l.font = NSFont.systemFont(ofSize: size, weight: weight)
-        l.textColor = color
-        l.isEditable = false
-        l.isBordered = false
-        l.drawsBackground = false
-        return l
-    }
-
-    private func makeSep(y: CGFloat) -> NSView {
-        let sepWidth = window?.contentView?.bounds.width ?? 0
-        let sep = NSView(frame: NSRect(x: 0, y: y, width: sepWidth, height: 1))
-        sep.wantsLayer = true
-        sep.layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.08).cgColor
-        return sep
-    }
-
-    private func addToggle(to parent: NSView, y: inout CGFloat, padding: CGFloat, label text: String, isOn: Bool, onChange: @escaping (Bool) -> Void) -> NativeToggle {
-        let l = label(text, size: 13, weight: .regular, color: NSColor(white: 0.88, alpha: 1.0))
-        l.frame = NSRect(x: padding + 28, y: y - 18, width: parent.bounds.width - padding * 2 - 76, height: 16)
-        parent.addSubview(l)
-
-        let toggle = NativeToggle(frame: NSRect(x: parent.bounds.width - padding - 44, y: y - 20, width: 40, height: 22))
-        toggle.isOn = isOn
-        toggle.onToggle = onChange
-        toggle.setAccessibilityLabel(text)
-        parent.addSubview(toggle)
-        y -= 30
-        return toggle
-    }
-
-    // MARK: - Actions
-
-    @objc private func updateAvailabilityChanged() {
-        updateButton?.isHidden = !UpdateChecker.shared.updateAvailable
-    }
-
-    private func updateProviderChecks() {
-        let selected = Preferences.shared.enabledIPProviders
-        for item in providerMenu.items {
-            guard let name = item.representedObject as? String else { continue }
-            item.state = selected.contains(name) ? .on : .off
-            item.isEnabled = !selected.contains(name) || selected.count > 1
-        }
-    }
-
-    @objc private func providerChanged(_ sender: NSMenuItem) {
-        guard let name = sender.representedObject as? String else { return }
-        var selected = Preferences.shared.enabledIPProviders
-        if selected.contains(name) { selected.remove(name) } else { selected.insert(name) }
-        guard !selected.isEmpty else { return }
-        Preferences.shared.enabledIPProviders = selected
-        updateProviderChecks()
-    }
-
-    func menuWillOpen(_ menu: NSMenu) {
-        guard menu === providerMenu else { return }
-        testGeneration += 1
-        let generation = testGeneration
-        updateProviderChecks()
-        for item in menu.items {
-            if let name = item.representedObject as? String { item.title = "\(name) — Checking…" }
-        }
-        providerTester.testProviders { [weak self] name, result in
-            guard let self = self, self.testGeneration == generation,
-                  let item = self.providerMenu.items.first(where: { $0.representedObject as? String == name }) else { return }
-            item.title = "\(name) — \(result)"
-        }
-    }
-
-    @objc private func interfaceChanged() {
-        let selected = interfaceDropdown.selectedItem?.representedObject as? String
-        Preferences.shared.lockedInterface = selected
-    }
-
-    @objc private func tempSmoothingChanged(_ sender: NSMenuItem) {
-        guard let val = sender.representedObject as? Int else { return }
-        Preferences.shared.temperatureAveragingWindow = val
-    }
-
-    @objc private func energySmoothingChanged(_ sender: NSMenuItem) {
-        guard let val = sender.representedObject as? Int else { return }
-        Preferences.shared.energyAveragingWindow = val
-    }
-
-    // MARK: - Interface list (delegates to NetworkInterfaceReader)
-    private func getMonitoredInterfaces() -> [(String, String?)] {
-        NetworkInterfaceReader.activeInterfaces()
-    }
-
-    private func handleLoginToggle(_ isOn: Bool) {
-        do {
-            if isOn {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-        } catch {
-            loginToggle.isOn = SMAppService.mainApp.status == .enabled
-        }
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.frame = window.contentView!.bounds
+        hostingView.autoresizingMask = [.width, .height]
+        window.contentView?.addSubview(hostingView)
     }
 
     @objc func resetDefaults() {
