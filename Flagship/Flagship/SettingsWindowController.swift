@@ -222,15 +222,15 @@ private struct SleekToggle: View {
         } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 Capsule()
-                    .fill(isOn ? Color.white.opacity(0.28) : Color.white.opacity(0.09))
+                    .fill(isOn ? Color(nsColor: .systemBlue) : Color.white.opacity(0.09))
                     .overlay(
                         Capsule()
-                            .stroke(isOn ? Color.white.opacity(0.32) : Color.white.opacity(0.14), lineWidth: 1)
+                            .stroke(isOn ? Color.clear : Color.white.opacity(0.14), lineWidth: 1)
                     )
                     .frame(width: 34, height: 19)
 
                 Circle()
-                    .fill(isOn ? Color.white : Color.white.opacity(0.55))
+                    .fill(isOn ? Color.white : Color.white.opacity(0.65))
                     .frame(width: 13, height: 13)
                     .padding(3)
             }
@@ -268,14 +268,6 @@ private struct SettingsCard<Content: View>: View {
         VStack(spacing: 0) {
             content
         }
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Theme.cardBg)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Theme.cardBorder, lineWidth: 1)
-        )
     }
 }
 
@@ -284,8 +276,6 @@ private struct CardDivider: View {
         Rectangle()
             .fill(Theme.divider)
             .frame(height: 1)
-            .padding(.leading, 14)
-            .padding(.trailing, 14)
     }
 }
 
@@ -298,8 +288,7 @@ private struct SectionHeader: View {
             .tracking(0.8)
             .foregroundStyle(Theme.textMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 4)
-            .padding(.top, 6)
+            .padding(.top, 10)
     }
 }
 
@@ -325,7 +314,6 @@ private struct ToggleRow: View {
             Spacer(minLength: 12)
             SleekToggle(isOn: $isOn, disabled: disabled)
         }
-        .padding(.horizontal, 14)
         .padding(.vertical, 11)
     }
 }
@@ -343,8 +331,7 @@ private struct SubToggleRow: View {
             Spacer(minLength: 12)
             SleekToggle(isOn: $isOn, disabled: disabled)
         }
-        .padding(.leading, 52)
-        .padding(.trailing, 14)
+        .padding(.leading, 38)
         .padding(.top, 2)
         .padding(.bottom, 11)
     }
@@ -401,8 +388,7 @@ private struct BatteryPreviewCardsSection: View {
             }
             .padding(.leading, 38)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
+        .padding(.top, 10)
         .padding(.bottom, 10)
     }
 }
@@ -789,7 +775,6 @@ private struct FlagshipSettingsRootView: View {
                     .labelsHidden()
                     .frame(width: 156)
                 }
-                .padding(.horizontal, 14)
                 .padding(.vertical, 11)
 
                 CardDivider()
@@ -814,7 +799,6 @@ private struct FlagshipSettingsRootView: View {
                     .labelsHidden()
                     .frame(width: 156)
                 }
-                .padding(.horizontal, 14)
                 .padding(.vertical, 11)
                 .onAppear { store.refreshInterfaces() }
             }
@@ -862,7 +846,6 @@ private struct FlagshipSettingsRootView: View {
                     .frame(width: 156)
                     .disabled(store.energySinceUnplug)
                 }
-                .padding(.horizontal, 14)
                 .padding(.top, 11)
                 .padding(.bottom, 6)
 
@@ -935,7 +918,6 @@ private struct FlagshipSettingsRootView: View {
                             disabled: isLastActive
                         )
                     }
-                    .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                 }
             }
@@ -983,7 +965,6 @@ private struct FlagshipSettingsRootView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
-                .padding(.horizontal, 14)
                 .padding(.vertical, 12)
             }
         }
