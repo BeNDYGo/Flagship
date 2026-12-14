@@ -7,8 +7,9 @@ import SwiftUI
 
 private enum SettingsTab: String, CaseIterable, Identifiable {
     case menuBar = "Menu Bar"
-    case dashboard = "Dashboard"
-    case monitoring = "Monitoring"
+    case liveActivity = "Live Activity"
+    case topProcesses = "Top Processes"
+    case network = "Network & IP"
     case general = "General"
     case about = "About"
 
@@ -17,8 +18,9 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .menuBar: return "menubar.rectangle"
-        case .dashboard: return "gauge.with.dots.needle.33percent"
-        case .monitoring: return "waveform.path.ecg"
+        case .liveActivity: return "waveform.path.ecg"
+        case .topProcesses: return "list.bullet.rectangle"
+        case .network: return "globe"
         case .general: return "gearshape"
         case .about: return "info.circle"
         }
@@ -49,7 +51,7 @@ private final class SettingsStore: ObservableObject {
     @Published var energySinceUnplug: Bool { didSet { sync(\.energySinceUnplug, energySinceUnplug) } }
     @Published var enabledIPProviders: Set<String> { didSet { sync(\.enabledIPProviders, enabledIPProviders) } }
 
-    @Published var selectedTab: SettingsTab = .dashboard
+    @Published var selectedTab: SettingsTab = .liveActivity
     @Published var searchText: String = ""
     @Published var launchAtLogin: Bool
     @Published var updateAvailable: Bool
@@ -560,9 +562,23 @@ private struct FlagshipSettingsRootView: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 14)
 
-            // Main categories
+            // Interface & popover sections
             VStack(spacing: 2) {
-                ForEach([SettingsTab.menuBar, .dashboard, .monitoring, .general]) { tab in
+                ForEach([SettingsTab.menuBar, .liveActivity, .topProcesses]) { tab in
+                    sidebarRow(tab)
+                }
+            }
+            .padding(.horizontal, 8)
+
+            Rectangle()
+                .fill(Theme.divider)
+                .frame(height: 1)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+
+            // Services & app behavior
+            VStack(spacing: 2) {
+                ForEach([SettingsTab.network, .general]) { tab in
                     sidebarRow(tab)
                 }
             }
@@ -628,8 +644,9 @@ private struct FlagshipSettingsRootView: View {
                 } else {
                     switch store.selectedTab {
                     case .menuBar: menuBarPage
-                    case .dashboard: dashboardPage
-                    case .monitoring: monitoringPage
+                    case .liveActivity: liveActivityPage
+                    case .topProcesses: topProcessesPage
+                    case .network: networkPage
                     case .general: generalPage
                     case .about: aboutPage
                     }
@@ -733,13 +750,13 @@ private struct FlagshipSettingsRootView: View {
         }
     }
 
-    // MARK: - Dashboard Page
+    // MARK: - Live Activity Page
 
-    private var dashboardPage: some View {
+    private var liveActivityPage: some View {
         VStack(alignment: .leading, spacing: 14) {
-            pageTitle(.dashboard)
+            pageTitle(.liveActivity)
 
-            SectionHeader(title: "Battery")
+            SectionHeader(title: "Header & Battery")
             SettingsCard {
                 BatteryPreviewCardsSection(store: store)
                 SubToggleRow(
@@ -749,59 +766,8 @@ private struct FlagshipSettingsRootView: View {
                 )
             }
 
-            SectionHeader(title: "Popover Content")
+            SectionHeader(title: "Graphs & Sensors")
             SettingsCard {
-                ToggleRow(
-                    icon: "globe",
-                    title: "Show IP in Menu",
-                    subtitle: "Display your public IP address inside the dropdown menu",
-                    isOn: $store.showIPInMenu
-                )
-                CardDivider()
-                ToggleRow(
-                    icon: "internaldrive",
-                    title: "Show Swap in RAM Processes",
-                    subtitle: "Show current Swap usage next to TOP PROCESSES on the RAM tab",
-                    isOn: $store.showSwapInTopProcesses
-                )
-            }
-        }
-    }
-
-    // MARK: - Monitoring Page
-
-    private var monitoringPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            pageTitle(.monitoring)
-
-            SectionHeader(title: "Sensors & Sampling")
-            SettingsCard {
-                // Lock Interface
-                HStack(spacing: 12) {
-                    IconBadge(systemName: "cable.connector")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Lock Interface")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(Theme.textPrimary)
-                        Text("Pin network speed tracking to a specific interface")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    Spacer(minLength: 12)
-                    Picker("", selection: $store.lockedInterface) {
-                        ForEach(store.interfaces, id: \.displayName) { iface in
-                            Text(iface.displayName).tag(iface.rawName)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 156)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-                .onAppear { store.refreshInterfaces() }
-
-                CardDivider()
-
                 // CPU Temp Smoothing
                 HStack(spacing: 12) {
                     IconBadge(systemName: "thermometer.sun")
@@ -809,7 +775,7 @@ private struct FlagshipSettingsRootView: View {
                         Text("CPU Temp Smoothing")
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(Theme.textPrimary)
-                        Text("Rolling average window for temperature readings")
+                        Text("Rolling average window for temperature graph & menu bar")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -828,7 +794,51 @@ private struct FlagshipSettingsRootView: View {
 
                 CardDivider()
 
-                // Energy Window
+                // Lock Interface
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "cable.connector")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Lock Interface")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text("Pin network speed graph & menu bar to a specific interface")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer(minLength: 12)
+                    Picker("", selection: $store.lockedInterface) {
+                        ForEach(store.interfaces, id: \.displayName) { iface in
+                            Text(iface.displayName).tag(iface.rawName)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 156)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .onAppear { store.refreshInterfaces() }
+            }
+        }
+    }
+
+    // MARK: - Top Processes Page
+
+    private var topProcessesPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            pageTitle(.topProcesses)
+
+            SectionHeader(title: "RAM Tab")
+            SettingsCard {
+                ToggleRow(
+                    icon: "internaldrive",
+                    title: "Show Swap in RAM Processes",
+                    subtitle: "Display current Swap usage next to TOP PROCESSES (e.g. · SWAP 1.2 GB)",
+                    isOn: $store.showSwapInTopProcesses
+                )
+            }
+
+            SectionHeader(title: "Energy Tab")
+            SettingsCard {
                 HStack(spacing: 12) {
                     IconBadge(systemName: "bolt.fill")
                     VStack(alignment: .leading, spacing: 2) {
@@ -859,6 +869,24 @@ private struct FlagshipSettingsRootView: View {
                 SubToggleRow(
                     title: "Count energy since Mac was unplugged",
                     isOn: $store.energySinceUnplug
+                )
+            }
+        }
+    }
+
+    // MARK: - Network & IP Page
+
+    private var networkPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            pageTitle(.network)
+
+            SectionHeader(title: "Dropdown Menu")
+            SettingsCard {
+                ToggleRow(
+                    icon: "globe",
+                    title: "Show IP in Menu",
+                    subtitle: "Display your public IP address inside the dropdown menu",
+                    isOn: $store.showIPInMenu
                 )
             }
 
