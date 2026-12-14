@@ -58,6 +58,12 @@ class Preferences {
         set { defaults.set(newValue, forKey: "addSwapToMenuBarMemory"); notify() }
     }
 
+    /// Whether to show Swap usage next to "TOP PROCESSES" on the RAM tab.
+    var showSwapInTopProcesses: Bool {
+        get { defaults.object(forKey: "showSwapInTopProcesses") as? Bool ?? false }
+        set { defaults.set(newValue, forKey: "showSwapInTopProcesses"); notify() }
+    }
+
     var showTemperature: Bool {
         get { defaults.object(forKey: "showTemperature") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "showTemperature"); notify() }

@@ -454,6 +454,9 @@ final class MetricsDashboardView: NSView {
                 let mins = win / 60
                 sectionTitle = "TOP PROCESSES · \(mins)M"
             }
+        } else if selectedCategory == .memory, Preferences.shared.showSwapInTopProcesses, let swapMB = latest?.swapUsedMB {
+            let swapText = swapMB >= 1024 ? String(format: "%.1f GB", swapMB / 1024) : String(format: "%.0f MB", swapMB)
+            sectionTitle = "TOP PROCESSES · SWAP \(swapText)"
         } else {
             sectionTitle = "TOP PROCESSES"
         }
