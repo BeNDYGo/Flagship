@@ -572,6 +572,34 @@ private struct FlagshipSettingsRootView: View {
 
             Spacer()
 
+            if store.updateAvailable {
+                Button {
+                    onOpenReleases()
+                } label: {
+                    HStack(spacing: 4.5) {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text("Update App")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(Color(nsColor: NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 24)
+                    .background(
+                        Capsule()
+                            .fill(Color(nsColor: .systemBlue).opacity(0.08))
+                    )
+                    .overlay(
+                        Capsule()
+                            .stroke(Color(nsColor: .systemBlue).opacity(0.55), lineWidth: 1)
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+            }
+
             Rectangle()
                 .fill(Theme.divider)
                 .frame(height: 1)
@@ -579,7 +607,7 @@ private struct FlagshipSettingsRootView: View {
                 .padding(.bottom, 8)
 
             VStack(spacing: 2) {
-                sidebarRow(.about, showDot: store.updateAvailable)
+                sidebarRow(.about)
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 12)
@@ -588,7 +616,7 @@ private struct FlagshipSettingsRootView: View {
         .background(Theme.sidebarBg)
     }
 
-    private func sidebarRow(_ tab: SettingsTab, showDot: Bool = false) -> some View {
+    private func sidebarRow(_ tab: SettingsTab) -> some View {
         let isActive = trimmedSearch.isEmpty && store.selectedTab == tab
         return Button {
             store.searchText = ""
@@ -603,11 +631,6 @@ private struct FlagshipSettingsRootView: View {
                     .font(.system(size: 12.5, weight: isActive ? .medium : .regular))
                     .foregroundStyle(isActive ? Theme.textPrimary : Theme.textPrimary.opacity(0.75))
                 Spacer()
-                if showDot {
-                    Circle()
-                        .fill(Color(nsColor: .systemBlue))
-                        .frame(width: 6, height: 6)
-                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
@@ -988,32 +1011,9 @@ private struct FlagshipSettingsRootView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary)
 
-                    HStack(spacing: 8) {
-                        Text("v\(version)")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.textSecondary)
-
-                        if store.updateAvailable {
-                            Button {
-                                onOpenReleases()
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "arrow.down")
-                                        .font(.system(size: 8.5, weight: .semibold))
-                                    Text("Update App")
-                                        .font(.system(size: 10, weight: .medium))
-                                }
-                                .foregroundStyle(Color(nsColor: NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .overlay(
-                                    Capsule()
-                                        .stroke(Color(nsColor: .systemBlue).opacity(0.55), lineWidth: 1)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
+                    Text("v\(version)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
 
                     HStack(spacing: 4) {
                         Text("Developed by")
