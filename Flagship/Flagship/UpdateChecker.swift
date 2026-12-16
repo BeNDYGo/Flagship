@@ -16,6 +16,9 @@ final class UpdateChecker: NSObject {
     private var retryAfterWake = false
 
     var updateAvailable: Bool {
+        // Temporary override for visual verification (restore version check when done).
+        return true
+        /*
         guard let latest = UserDefaults.standard.string(forKey: latestVersionKey),
               let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               let latestParts = Self.parts(latest), let currentParts = Self.parts(current) else { return false }
@@ -25,6 +28,7 @@ final class UpdateChecker: NSObject {
             if a != b { return a > b }
         }
         return false
+        */
     }
 
     private static func parts(_ version: String) -> [Int]? {

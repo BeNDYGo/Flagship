@@ -3,30 +3,6 @@ import Combine
 import ServiceManagement
 import SwiftUI
 
-// MARK: - Settings Tab
-
-private enum SettingsTab: String, CaseIterable, Identifiable {
-    case menuBar = "Menu Bar"
-    case liveActivity = "Live Activity"
-    case topProcesses = "Top Processes"
-    case network = "Network & IP"
-    case general = "General"
-    case about = "About"
-
-    var id: String { rawValue }
-
-    var icon: String {
-        switch self {
-        case .menuBar: return "menubar.rectangle"
-        case .liveActivity: return "waveform.path.ecg"
-        case .topProcesses: return "list.bullet.rectangle"
-        case .network: return "globe"
-        case .general: return "gearshape"
-        case .about: return "info.circle"
-        }
-    }
-}
-
 // MARK: - Observable Store
 
 @MainActor
@@ -52,8 +28,6 @@ private final class SettingsStore: ObservableObject {
     @Published var energySinceUnplug: Bool { didSet { sync(\.energySinceUnplug, energySinceUnplug) } }
     @Published var enabledIPProviders: Set<String> { didSet { sync(\.enabledIPProviders, enabledIPProviders) } }
 
-    @Published var selectedTab: SettingsTab = .liveActivity
-    @Published var searchText: String = ""
     @Published var launchAtLogin: Bool
     @Published var updateAvailable: Bool
     @Published var interfaces: [(displayName: String, rawName: String?)] = []
@@ -196,54 +170,7 @@ private final class SettingsStore: ObservableObject {
     }
 }
 
-// MARK: - Design Tokens & Reusable Components
-
-private enum Theme {
-    static let canvasBg = Color(nsColor: NSColor(white: 0.095, alpha: 1.0))
-    static let sidebarBg = Color(nsColor: NSColor(white: 0.12, alpha: 1.0))
-    static let cardBg = Color(nsColor: NSColor(white: 0.125, alpha: 1.0))
-    static let cardBorder = Color.white.opacity(0.075)
-    static let divider = Color.white.opacity(0.065)
-    static let textPrimary = Color.white.opacity(0.92)
-    static let textSecondary = Color.white.opacity(0.46)
-    static let textMuted = Color.white.opacity(0.35)
-    static let iconBadgeBg = Color.white.opacity(0.055)
-    static let activePillBg = Color.white.opacity(0.085)
-}
-
-/// Sleek pill switch styled like the Search browser settings toggles.
-private struct SleekToggle: View {
-    @Binding var isOn: Bool
-    var disabled: Bool = false
-
-    var body: some View {
-        Button {
-            guard !disabled else { return }
-            withAnimation(.easeInOut(duration: 0.16)) {
-                isOn.toggle()
-            }
-        } label: {
-            ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule()
-                    .fill(isOn ? Color(nsColor: .systemBlue) : Color.white.opacity(0.09))
-                    .overlay(
-                        Capsule()
-                            .stroke(isOn ? Color.clear : Color.white.opacity(0.14), lineWidth: 1)
-                    )
-                    .frame(width: 34, height: 19)
-
-                Circle()
-                    .fill(isOn ? Color.white : Color.white.opacity(0.65))
-                    .frame(width: 13, height: 13)
-                    .padding(3)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .opacity(disabled ? 0.35 : 1.0)
-        .allowsHitTesting(!disabled)
-    }
-}
+// MARK: - Reusable Row Components
 
 private struct IconBadge: View {
     let systemName: String
@@ -251,96 +178,54 @@ private struct IconBadge: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Theme.iconBadgeBg)
+                .fill(Color.white.opacity(0.06))
                 .overlay(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke(Color.white.opacity(0.06), lineWidth: 0.5)
+                        .stroke(Color.white.opacity(0.07), lineWidth: 0.5)
                 )
             Image(systemName: systemName)
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.75))
+                .foregroundStyle(Color.white.opacity(0.78))
         }
         .frame(width: 26, height: 26)
     }
 }
 
-private struct SettingsCard<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(spacing: 0) {
-            content
-        }
+private extension View {
+    /// Dependent option: indented, no separator linking it to its parent row.
+    func subRow() -> some View {
+        self.padding(.leading, 37)
+            .listRowSeparator(.hidden, edges: .top)
     }
 }
 
-private struct CardDivider: View {
-    var body: some View {
-        Rectangle()
-            .fill(Theme.divider)
-            .frame(height: 1)
-    }
-}
-
-private struct SectionHeader: View {
-    let title: String
-
-    var body: some View {
-        Text(title.uppercased())
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(0.8)
-            .foregroundStyle(Theme.textMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 10)
-    }
-}
-
-private struct ToggleRow: View {
+private struct FormRowLabel: View {
     let icon: String
     let title: String
-    let subtitle: String
-    @Binding var isOn: Bool
-    var disabled: Bool = false
+    let subtitle: String?
+
+    init(icon: String, title: String, subtitle: String? = nil) {
+        self.icon = icon
+        self.title = title
+        self.subtitle = subtitle
+    }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 11) {
             IconBadge(systemName: icon)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(disabled ? Theme.textSecondary : Theme.textPrimary)
-                Text(subtitle)
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
+                if let subtitle = subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
-            Spacer(minLength: 12)
-            SleekToggle(isOn: $isOn, disabled: disabled)
         }
-        .padding(.vertical, 11)
     }
 }
 
-private struct SubToggleRow: View {
-    let title: String
-    @Binding var isOn: Bool
-    var disabled: Bool = false
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(title)
-                .font(.system(size: 12, weight: .regular))
-                .foregroundStyle(disabled ? Theme.textMuted : Theme.textPrimary.opacity(0.85))
-            Spacer(minLength: 12)
-            SleekToggle(isOn: $isOn, disabled: disabled)
-        }
-        .padding(.leading, 38)
-        .padding(.top, 2)
-        .padding(.bottom, 11)
-    }
-}
-
-// MARK: - Visual Battery Mode Preview Cards (Search-Browser Style)
+// MARK: - Visual Battery Mode Preview Cards
 
 private struct BatteryPreviewCardsSection: View {
     @ObservedObject var store: SettingsStore
@@ -358,18 +243,12 @@ private struct BatteryPreviewCardsSection: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                IconBadge(systemName: "battery.75")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Battery Indicator")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("Choose how battery status appears in the Live Activity header")
-                        .font(.system(size: 11, weight: .regular))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
+        VStack(alignment: .leading, spacing: 11) {
+            FormRowLabel(
+                icon: "battery.75",
+                title: "Battery Indicator",
+                subtitle: "Choose how battery status appears in the Live Activity header"
+            )
 
             HStack(spacing: 12) {
                 ForEach(options) { option in
@@ -379,20 +258,20 @@ private struct BatteryPreviewCardsSection: View {
                             store.batteryDisplayMode = option.mode
                         }
                     } label: {
-                        VStack(spacing: 7) {
+                        VStack(spacing: 6) {
                             BatteryCardThumbnail(mode: option.mode, isSelected: isSelected)
                             Text(option.label)
-                                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
+                                .font(.caption)
+                                .fontWeight(isSelected ? .semibold : .regular)
+                                .foregroundStyle(isSelected ? .primary : .secondary)
                         }
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.leading, 38)
+            .padding(.leading, 37)
         }
-        .padding(.top, 10)
-        .padding(.bottom, 10)
+        .padding(.vertical, 4)
     }
 }
 
@@ -405,7 +284,6 @@ private struct BatteryCardThumbnail: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color(nsColor: NSColor(white: 0.16, alpha: 1.0)))
 
-            // Miniature popover window inside the card
             VStack(spacing: 0) {
                 HStack(spacing: 3) {
                     RoundedRectangle(cornerRadius: 1)
@@ -445,7 +323,6 @@ private struct BatteryCardThumbnail: View {
                     .fill(Color.white.opacity(0.07))
                     .frame(height: 0.5)
 
-                // Subtle miniature process bars underneath
                 VStack(spacing: 5) {
                     HStack(spacing: 5) {
                         RoundedRectangle(cornerRadius: 1.5).fill(Color.white.opacity(0.14)).frame(width: 24, height: 3)
@@ -477,311 +354,158 @@ private struct BatteryCardThumbnail: View {
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(
-                    isSelected ? Color.white.opacity(0.85) : Color.white.opacity(0.10),
-                    lineWidth: isSelected ? 1.5 : 1.0
+                    isSelected ? Color.accentColor : Color.white.opacity(0.12),
+                    lineWidth: isSelected ? 1.8 : 1.0
                 )
         )
     }
 }
 
-// MARK: - Root Settings View
+// MARK: - Native SwiftUI Form Settings View
 
-private struct FlagshipSettingsRootView: View {
+private struct FlagshipSettingsFormView: View {
     @ObservedObject var store: SettingsStore
     let onResetDefaults: () -> Void
     let onOpenReleases: () -> Void
 
-    private var trimmedSearch: String {
-        store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.0"
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            Rectangle()
-                .fill(Theme.divider)
-                .frame(width: 1)
-            detailPane
-        }
-        .background(Theme.canvasBg)
-        .preferredColorScheme(.dark)
-    }
+        VStack(spacing: 0) {
+            // Fixed single-line header next to traffic lights (no macOS 26 Liquid Glass toolbar pill)
+            HStack(spacing: 8) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 32, height: 32)
+                Text("Flagship")
+                    .font(.system(size: 20, weight: .semibold))
+                Text("v\(appVersion)")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(.secondary)
 
-    // MARK: Sidebar
+                Spacer()
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Settings")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .padding(.horizontal, 14)
-                .padding(.top, 36)
-                .padding(.bottom, 10)
-
-            // Search box
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.textMuted)
-                TextField("Find a setting", text: $store.searchText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.textPrimary)
-                if !store.searchText.isEmpty {
+                if store.updateAvailable {
                     Button {
-                        store.searchText = ""
+                        onOpenReleases()
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.textMuted)
+                        HStack(spacing: 4.5) {
+                            Image(systemName: "arrow.down")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text("Update App")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundStyle(Color(nsColor: NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue))
+                        .padding(.horizontal, 12)
+                        .frame(height: 26)
+                        .background(
+                            Capsule()
+                                .fill(Color(nsColor: .systemBlue).opacity(0.08))
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(Color(nsColor: .systemBlue).opacity(0.55), lineWidth: 1)
+                        )
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.white.opacity(0.05))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .stroke(Color.white.opacity(0.08), lineWidth: 0.75)
-                    )
-            )
-            .padding(.horizontal, 10)
-            .padding(.bottom, 14)
+            .padding(.leading, 78)
+            .padding(.trailing, 16)
+            .frame(height: 52)
+            .ignoresSafeArea(.container, edges: .top)
 
-            // Interface & popover sections
-            VStack(spacing: 2) {
-                ForEach([SettingsTab.menuBar, .liveActivity, .topProcesses]) { tab in
-                    sidebarRow(tab)
-                }
-            }
-            .padding(.horizontal, 8)
+            Divider()
 
-            Rectangle()
-                .fill(Theme.divider)
-                .frame(height: 1)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-
-            // Services & app behavior
-            VStack(spacing: 2) {
-                ForEach([SettingsTab.network, .general]) { tab in
-                    sidebarRow(tab)
-                }
-            }
-            .padding(.horizontal, 8)
-
-            Spacer()
-
-            if store.updateAvailable {
-                Button {
-                    onOpenReleases()
-                } label: {
-                    HStack(spacing: 4.5) {
-                        Image(systemName: "arrow.down")
-                            .font(.system(size: 9, weight: .semibold))
-                        Text("Update App")
-                            .font(.system(size: 10.5, weight: .medium))
+            Form {
+                // ── MENU BAR ──
+                Section("Menu Bar") {
+                    Toggle(isOn: $store.showFlag) {
+                        FormRowLabel(
+                            icon: "flag",
+                            title: "Show Country Flag",
+                            subtitle: "Display your current IP country flag in the menu bar"
+                        )
                     }
-                    .foregroundStyle(Color(nsColor: NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 24)
-                    .background(
-                        Capsule()
-                            .fill(Color(nsColor: .systemBlue).opacity(0.08))
-                    )
-                    .overlay(
-                        Capsule()
-                            .stroke(Color(nsColor: .systemBlue).opacity(0.55), lineWidth: 1)
-                    )
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 10)
-            }
 
-            Rectangle()
-                .fill(Theme.divider)
-                .frame(height: 1)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
+                    Toggle(isOn: $store.showIPInsteadOfFlag) {
+                        FormRowLabel(
+                            icon: "network",
+                            title: "Show IP Instead of Flag",
+                            subtitle: "Replace the flag icon with your external IP address"
+                        )
+                    }
 
-            VStack(spacing: 2) {
-                sidebarRow(.about)
-            }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 12)
-        }
-        .frame(width: 196)
-        .background(Theme.sidebarBg)
-    }
+                    Toggle(isOn: $store.showSpeed) {
+                        FormRowLabel(
+                            icon: "arrow.up.arrow.down",
+                            title: "Show Network Speed",
+                            subtitle: "Live download and upload throughput in the menu bar"
+                        )
+                    }
+                    .listRowSeparator(.hidden, edges: .bottom)
 
-    private func sidebarRow(_ tab: SettingsTab) -> some View {
-        let isActive = trimmedSearch.isEmpty && store.selectedTab == tab
-        return Button {
-            store.searchText = ""
-            store.selectedTab = tab
-        } label: {
-            HStack(spacing: 9) {
-                Image(systemName: tab.icon)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(isActive ? Theme.textPrimary : Theme.textSecondary)
-                    .frame(width: 16)
-                Text(tab.rawValue)
-                    .font(.system(size: 12.5, weight: isActive ? .medium : .regular))
-                    .foregroundStyle(isActive ? Theme.textPrimary : Theme.textPrimary.opacity(0.75))
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isActive ? Theme.activePillBg : Color.clear)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
+                    Toggle("Show Direction Arrows (↓ / ↑)", isOn: $store.showArrows)
+                        .subRow()
+                        .disabled(!store.showSpeed)
 
-    // MARK: Detail Pane
+                    Toggle(isOn: $store.showCPU) {
+                        FormRowLabel(
+                            icon: "cpu",
+                            title: "Show CPU Usage",
+                            subtitle: "Display current total CPU load percentage"
+                        )
+                    }
 
-    private var detailPane: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if !trimmedSearch.isEmpty {
-                    searchResultsView
-                } else {
-                    switch store.selectedTab {
-                    case .menuBar: menuBarPage
-                    case .liveActivity: liveActivityPage
-                    case .topProcesses: topProcessesPage
-                    case .network: networkPage
-                    case .general: generalPage
-                    case .about: aboutPage
+                    Toggle(isOn: $store.showMemory) {
+                        FormRowLabel(
+                            icon: "memorychip",
+                            title: "Show Memory Usage",
+                            subtitle: "Display active RAM consumption in gigabytes"
+                        )
+                    }
+                    .listRowSeparator(.hidden, edges: .bottom)
+
+                    Toggle("Add Swap to Menu Bar Memory", isOn: $store.addSwapToMenuBarMemory)
+                        .subRow()
+                        .disabled(!store.showMemory)
+
+                    Toggle(isOn: $store.showTemperature) {
+                        FormRowLabel(
+                            icon: "thermometer.medium",
+                            title: "Show CPU Temperature",
+                            subtitle: "Display smoothed processor thermal reading"
+                        )
+                    }
+                    .listRowSeparator(.hidden, edges: .bottom)
+
+                    Toggle("Highlight Thermal Bursts", isOn: $store.highlightThermalSpikes)
+                        .subRow()
+                        .disabled(!store.showTemperature)
+
+                    Toggle(isOn: $store.colorMetrics) {
+                        FormRowLabel(
+                            icon: "paintpalette",
+                            title: "Color System Metrics",
+                            subtitle: "Tint CPU, RAM, and temperature values based on load"
+                        )
                     }
                 }
-            }
-            .padding(.horizontal, 28)
-            .padding(.top, 32)
-            .padding(.bottom, 28)
-            .frame(maxWidth: 520, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .center)
-        }
-    }
 
-    private func pageTitle(_ tab: SettingsTab) -> some View {
-        HStack(spacing: 9) {
-            Image(systemName: tab.icon)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
-            Text(tab.rawValue)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-        }
-        .padding(.bottom, 4)
-    }
+                // ── BATTERY & LIVE ACTIVITY ──
+                Section("Battery & Live Activity") {
+                    VStack(alignment: .leading, spacing: 8) {
+                    BatteryPreviewCardsSection(store: store)
 
-    // MARK: - Menu Bar Page
+                    Toggle("Show Battery Time Estimate", isOn: $store.showBatteryTimeEstimate)
+                        .padding(.leading, 37)
+                        .disabled(store.batteryDisplayMode == .off)
 
-    private var menuBarPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            pageTitle(.menuBar)
-
-            SectionHeader(title: "Network & IP")
-            SettingsCard {
-                ToggleRow(
-                    icon: "flag",
-                    title: "Show Country Flag",
-                    subtitle: "Display your current IP country flag in the menu bar",
-                    isOn: $store.showFlag
-                )
-                CardDivider()
-                ToggleRow(
-                    icon: "network",
-                    title: "Show IP Instead of Flag",
-                    subtitle: "Replace the flag icon with your external IP address",
-                    isOn: $store.showIPInsteadOfFlag
-                )
-                CardDivider()
-                ToggleRow(
-                    icon: "arrow.up.arrow.down",
-                    title: "Show Network Speed",
-                    subtitle: "Live download and upload throughput in the menu bar",
-                    isOn: $store.showSpeed
-                )
-                SubToggleRow(
-                    title: "Show direction arrows (↓ / ↑)",
-                    isOn: $store.showArrows,
-                    disabled: !store.showSpeed
-                )
-            }
-
-            SectionHeader(title: "System Metrics")
-            SettingsCard {
-                ToggleRow(
-                    icon: "cpu",
-                    title: "Show CPU Usage",
-                    subtitle: "Display current total CPU load percentage",
-                    isOn: $store.showCPU
-                )
-                CardDivider()
-                ToggleRow(
-                    icon: "memorychip",
-                    title: "Show Memory Usage",
-                    subtitle: "Display active RAM consumption in gigabytes",
-                    isOn: $store.showMemory
-                )
-                SubToggleRow(
-                    title: "Add Swap to Menu Bar Memory",
-                    isOn: $store.addSwapToMenuBarMemory,
-                    disabled: !store.showMemory
-                )
-                CardDivider()
-                ToggleRow(
-                    icon: "thermometer.medium",
-                    title: "Show CPU Temperature",
-                    subtitle: "Display smoothed processor thermal reading",
-                    isOn: $store.showTemperature
-                )
-                SubToggleRow(
-                    title: "Highlight Thermal Bursts",
-                    isOn: $store.highlightThermalSpikes,
-                    disabled: !store.showTemperature
-                )
-                CardDivider()
-                ToggleRow(
-                    icon: "paintpalette",
-                    title: "Color System Metrics",
-                    subtitle: "Tint CPU, RAM, and temperature values based on load",
-                    isOn: $store.colorMetrics
-                )
-            }
-        }
-    }
-
-    // MARK: - Live Activity Page
-
-    private var liveActivityPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            pageTitle(.liveActivity)
-
-            SectionHeader(title: "Header & Battery")
-            SettingsCard {
-                BatteryPreviewCardsSection(store: store)
-                SubToggleRow(
-                    title: "Show Battery Time Estimate",
-                    isOn: $store.showBatteryTimeEstimate,
-                    disabled: store.batteryDisplayMode == .off
-                )
-                HStack(spacing: 12) {
-                    Text("Charge time target")
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle((store.batteryDisplayMode == .off || !store.showBatteryTimeEstimate) ? Theme.textMuted : Theme.textPrimary.opacity(0.85))
-                    Spacer(minLength: 12)
-                    Picker("", selection: $store.batteryChargeTarget) {
+                    Picker("Charge Time Target", selection: $store.batteryChargeTarget) {
                         Text("70%").tag(70)
                         Text("75%").tag(75)
                         Text("80%").tag(80)
@@ -790,368 +514,163 @@ private struct FlagshipSettingsRootView: View {
                         Text("95%").tag(95)
                         Text("100% (Full)").tag(100)
                     }
-                    .labelsHidden()
-                    .frame(width: 118)
+                    .padding(.leading, 37)
                     .disabled(store.batteryDisplayMode == .off || !store.showBatteryTimeEstimate)
-                }
-                .padding(.leading, 38)
-                .padding(.top, 2)
-                .padding(.bottom, 11)
-            }
-
-            SectionHeader(title: "Graphs & Sensors")
-            SettingsCard {
-                // CPU Temp Smoothing
-                HStack(spacing: 12) {
-                    IconBadge(systemName: "thermometer.sun")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("CPU Temp Smoothing")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(Theme.textPrimary)
-                        Text("Rolling average window for temperature graph & menu bar")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.textSecondary)
                     }
-                    Spacer(minLength: 12)
-                    Picker("", selection: $store.temperatureAveragingWindow) {
+
+                    Picker(selection: $store.temperatureAveragingWindow) {
                         Text("15s (Default)").tag(15)
                         Text("10s Average").tag(10)
                         Text("30s Average").tag(30)
                         Text("Instant (1s)").tag(1)
+                    } label: {
+                        FormRowLabel(
+                            icon: "thermometer.sun",
+                            title: "CPU Temp Smoothing",
+                            subtitle: "Rolling average window for temperature readings"
+                        )
                     }
-                    .labelsHidden()
-                    .frame(width: 156)
                 }
-                .padding(.vertical, 11)
 
-                CardDivider()
-
-                // Lock Interface
-                HStack(spacing: 12) {
-                    IconBadge(systemName: "cable.connector")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Lock Interface")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(Theme.textPrimary)
-                        Text("Pin network speed graph & menu bar to a specific interface")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.textSecondary)
+                // ── TOP PROCESSES ──
+                Section("Top Processes") {
+                    Toggle(isOn: $store.showSwapInTopProcesses) {
+                        FormRowLabel(
+                            icon: "internaldrive",
+                            title: "Show Swap in RAM Processes",
+                            subtitle: "Show Swap usage next to TOP PROCESSES on the RAM tab"
+                        )
                     }
-                    Spacer(minLength: 12)
-                    Picker("", selection: $store.lockedInterface) {
-                        ForEach(store.interfaces, id: \.displayName) { iface in
-                            Text(iface.displayName).tag(iface.rawName)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 156)
-                }
-                .padding(.vertical, 11)
-                .onAppear { store.refreshInterfaces() }
-            }
-        }
-    }
 
-    // MARK: - Top Processes Page
-
-    private var topProcessesPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            pageTitle(.topProcesses)
-
-            SectionHeader(title: "RAM Tab")
-            SettingsCard {
-                ToggleRow(
-                    icon: "internaldrive",
-                    title: "Show Swap in RAM Processes",
-                    subtitle: "Display current Swap usage next to TOP PROCESSES (e.g. · SWAP 1.2 GB)",
-                    isOn: $store.showSwapInTopProcesses
-                )
-            }
-
-            SectionHeader(title: "Energy Tab")
-            SettingsCard {
-                HStack(spacing: 12) {
-                    IconBadge(systemName: "bolt.fill")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Energy Window")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(store.energySinceUnplug ? Theme.textSecondary : Theme.textPrimary)
-                        Text("Time span used to rank Top Energy processes")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    Spacer(minLength: 12)
-                    Picker("", selection: $store.energyAveragingWindow) {
+                    VStack(alignment: .leading, spacing: 8) {
+                    Picker(selection: $store.energyAveragingWindow) {
                         Text("30 Minutes").tag(1800)
                         Text("1 Hour (Default)").tag(3600)
                         Text("2 Hours").tag(7200)
                         Text("3 Hours").tag(10800)
                         Text("5 Hours").tag(18000)
                         Text("10 Hours").tag(36000)
-                    }
-                    .labelsHidden()
-                    .frame(width: 156)
-                    .disabled(store.energySinceUnplug)
-                }
-                .padding(.top, 11)
-                .padding(.bottom, 6)
-
-                SubToggleRow(
-                    title: "Count energy since Mac was unplugged",
-                    isOn: $store.energySinceUnplug
-                )
-            }
-        }
-    }
-
-    // MARK: - Network & IP Page
-
-    private var networkPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            pageTitle(.network)
-
-            SectionHeader(title: "Dropdown Menu")
-            SettingsCard {
-                ToggleRow(
-                    icon: "globe",
-                    title: "Show IP in Menu",
-                    subtitle: "Display your public IP address inside the dropdown menu",
-                    isOn: $store.showIPInMenu
-                )
-            }
-
-            HStack {
-                SectionHeader(title: "Country Lookup Services")
-                Spacer()
-                Button {
-                    store.testProviders()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10, weight: .medium))
-                        Text(store.isTestingProviders ? "Checking…" : "Check latency")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundStyle(Theme.textSecondary)
-                }
-                .buttonStyle(.plain)
-                .disabled(store.isTestingProviders)
-                .padding(.top, 6)
-            }
-
-            SettingsCard {
-                ForEach(Array(IPFlagFetcher.providers.enumerated()), id: \.element.name) { idx, provider in
-                    if idx > 0 { CardDivider() }
-                    let isEnabled = store.enabledIPProviders.contains(provider.name)
-                    let isLastActive = isEnabled && store.enabledIPProviders.count <= 1
-                    HStack(spacing: 12) {
-                        IconBadge(systemName: "server.rack")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(provider.name)
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(Theme.textPrimary)
-                            if let status = store.providerLatencies[provider.name] {
-                                Text(status)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Theme.textSecondary)
-                            }
-                        }
-                        Spacer()
-                        SleekToggle(
-                            isOn: Binding(
-                                get: { store.enabledIPProviders.contains(provider.name) },
-                                set: { _ in store.toggleProvider(provider.name) }
-                            ),
-                            disabled: isLastActive
+                    } label: {
+                        FormRowLabel(
+                            icon: "bolt.fill",
+                            title: "Energy Window",
+                            subtitle: "Time span used to rank Top Energy processes"
                         )
                     }
-                    .padding(.vertical, 10)
+                    .disabled(store.energySinceUnplug)
+
+                    Toggle("Count Energy Since Unplug", isOn: $store.energySinceUnplug)
+                        .padding(.leading, 37)
+                    }
                 }
-            }
-            .onAppear {
-                if store.providerLatencies.isEmpty { store.testProviders() }
-            }
-        }
-    }
 
-    // MARK: - General Page
+                // ── NETWORK & IP ──
+                Section("Network & IP") {
+                    Picker(selection: $store.lockedInterface) {
+                        ForEach(store.interfaces, id: \.displayName) { iface in
+                            Text(iface.displayName).tag(iface.rawName)
+                        }
+                    } label: {
+                        FormRowLabel(
+                            icon: "cable.connector",
+                            title: "Lock Interface",
+                            subtitle: "Pin network speed tracking to a specific interface"
+                        )
+                    }
+                    .onAppear { store.refreshInterfaces() }
 
-    private var generalPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            pageTitle(.general)
+                    Toggle(isOn: $store.showIPInMenu) {
+                        FormRowLabel(
+                            icon: "globe",
+                            title: "Show IP in Menu",
+                            subtitle: "Display your public IP address inside the dropdown menu"
+                        )
+                    }
+                }
 
-            SectionHeader(title: "Startup")
-            SettingsCard {
-                ToggleRow(
-                    icon: "power",
-                    title: "Launch at Login",
-                    subtitle: "Automatically start Flagship when you sign in to macOS",
-                    isOn: Binding(
+                // ── COUNTRY LOOKUP SERVICES ──
+                Section {
+                    ForEach(IPFlagFetcher.providers, id: \.name) { provider in
+                        let isEnabled = store.enabledIPProviders.contains(provider.name)
+                        let isLastActive = isEnabled && store.enabledIPProviders.count <= 1
+                        Toggle(isOn: Binding(
+                            get: { store.enabledIPProviders.contains(provider.name) },
+                            set: { _ in store.toggleProvider(provider.name) }
+                        )) {
+                            FormRowLabel(
+                                icon: "server.rack",
+                                title: provider.name,
+                                subtitle: store.providerLatencies[provider.name]
+                            )
+                        }
+                        .disabled(isLastActive)
+                    }
+                    .onAppear {
+                        if store.providerLatencies.isEmpty { store.testProviders() }
+                    }
+                } header: {
+                    HStack {
+                        Text("Country Lookup Services")
+                        Spacer()
+                        Button {
+                            store.testProviders()
+                        } label: {
+                            Label(
+                                store.isTestingProviders ? "Checking…" : "Check Latency",
+                                systemImage: "arrow.clockwise"
+                            )
+                            .font(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(store.isTestingProviders)
+                    }
+                }
+
+                // ── GENERAL ──
+                Section {
+                    Toggle(isOn: Binding(
                         get: { store.launchAtLogin },
                         set: { store.setLaunchAtLogin($0) }
-                    )
-                )
-            }
-
-            SectionHeader(title: "Reset")
-            SettingsCard {
-                HStack(spacing: 12) {
-                    IconBadge(systemName: "arrow.counterclockwise")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Reset to Defaults")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(Theme.textPrimary)
-                        Text("Restore all appearance and monitoring preferences")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.textSecondary)
+                    )) {
+                        FormRowLabel(
+                            icon: "power",
+                            title: "Launch at Login",
+                            subtitle: "Automatically start Flagship when you sign in to macOS"
+                        )
                     }
-                    Spacer(minLength: 12)
-                    Button("Reset…") {
-                        onResetDefaults()
+
+                    HStack {
+                        FormRowLabel(
+                            icon: "arrow.counterclockwise",
+                            title: "Reset to Defaults",
+                            subtitle: "Restore all appearance and monitoring preferences"
+                        )
+                        Spacer()
+                        Button("Reset…", role: .destructive) {
+                            onResetDefaults()
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-                .padding(.vertical, 12)
-            }
-        }
-    }
-
-    // MARK: - About Page
-
-    private var aboutPage: some View {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.0"
-        return VStack(alignment: .leading, spacing: 14) {
-            pageTitle(.about)
-
-            SettingsCard {
-                VStack(spacing: 10) {
-                    Image(nsImage: NSApp.applicationIconImage)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 64, height: 64)
-
-                    Text("Flagship")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-
-                    Text("v\(version)")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.textSecondary)
-
+                } header: {
+                    Text("General")
+                } footer: {
                     HStack(spacing: 4) {
+                        Spacer()
                         Text("Developed by")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.textMuted)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         Button("BeNDYGo") {
                             NSWorkspace.shared.open(URL(string: "https://github.com/BeNDYGo")!)
                         }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(nsColor: .systemBlue))
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        Spacer()
                     }
-                    .padding(.top, 4)
+                    .padding(.top, 6)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
             }
+            .formStyle(.grouped)
         }
-    }
-
-    // MARK: - Search Results
-
-    private func matches(_ keywords: String...) -> Bool {
-        keywords.contains { $0.lowercased().contains(trimmedSearch) }
-    }
-
-    private var searchResultsView: some View {
-        let q = trimmedSearch
-        return VStack(alignment: .leading, spacing: 14) {
-            Text("Results for \"\(store.searchText)\"")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-
-            if matches("battery", "ring", "percent", "time", "estimate", "charge") {
-                SettingsCard {
-                    BatteryPreviewCardsSection(store: store)
-                    SubToggleRow(
-                        title: "Show Battery Time Estimate",
-                        isOn: $store.showBatteryTimeEstimate,
-                        disabled: store.batteryDisplayMode == .off
-                    )
-                }
-            }
-
-            SettingsCard {
-                var shownAny = false
-                if matches("country", "flag") {
-                    let _ = (shownAny = true)
-                    ToggleRow(icon: "flag", title: "Show Country Flag", subtitle: "Display IP country flag in menu bar", isOn: $store.showFlag)
-                }
-                if matches("ip", "flag", "address") {
-                    if shownAny { CardDivider() }
-                    let _ = (shownAny = true)
-                    ToggleRow(icon: "network", title: "Show IP Instead of Flag", subtitle: "Replace flag with external IP", isOn: $store.showIPInsteadOfFlag)
-                }
-                if matches("ip", "menu", "popover") {
-                    if shownAny { CardDivider() }
-                    let _ = (shownAny = true)
-                    ToggleRow(icon: "globe", title: "Show IP in Menu", subtitle: "Show public IP inside dropdown", isOn: $store.showIPInMenu)
-                }
-                if matches("network", "speed", "arrows") {
-                    if shownAny { CardDivider() }
-                    let _ = (shownAny = true)
-                    ToggleRow(icon: "arrow.up.arrow.down", title: "Show Network Speed", subtitle: "Download / upload throughput", isOn: $store.showSpeed)
-                    SubToggleRow(title: "Show direction arrows (↓ / ↑)", isOn: $store.showArrows, disabled: !store.showSpeed)
-                }
-                if matches("cpu", "usage", "processor") {
-                    if shownAny { CardDivider() }
-                    let _ = (shownAny = true)
-                    ToggleRow(icon: "cpu", title: "Show CPU Usage", subtitle: "Display total CPU load", isOn: $store.showCPU)
-                }
-                if matches("memory", "ram", "swap") {
-                    if shownAny { CardDivider() }
-                    let _ = (shownAny = true)
-                    ToggleRow(icon: "memorychip", title: "Show Memory Usage", subtitle: "Display active RAM usage", isOn: $store.showMemory)
-                    SubToggleRow(title: "Add Swap to Menu Bar Memory", isOn: $store.addSwapToMenuBarMemory, disabled: !store.showMemory)
-                    CardDivider()
-                    ToggleRow(icon: "internaldrive", title: "Show Swap in RAM Processes", subtitle: "Show Swap next to TOP PROCESSES", isOn: $store.showSwapInTopProcesses)
-                }
-                if matches("temperature", "temp", "thermal", "burst", "cpu") {
-                    if shownAny { CardDivider() }
-                    let _ = (shownAny = true)
-                    ToggleRow(icon: "thermometer.medium", title: "Show CPU Temperature", subtitle: "Display smoothed CPU temperature", isOn: $store.showTemperature)
-                    SubToggleRow(title: "Highlight Thermal Bursts", isOn: $store.highlightThermalSpikes, disabled: !store.showTemperature)
-                }
-                if matches("color", "metrics") {
-                    if shownAny { CardDivider() }
-                    let _ = (shownAny = true)
-                    ToggleRow(icon: "paintpalette", title: "Color System Metrics", subtitle: "Tint metrics by load", isOn: $store.colorMetrics)
-                }
-                if matches("login", "launch", "startup") {
-                    if shownAny { CardDivider() }
-                    let _ = (shownAny = true)
-                    ToggleRow(
-                        icon: "power",
-                        title: "Launch at Login",
-                        subtitle: "Start Flagship automatically",
-                        isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) })
-                    )
-                }
-                if matches("energy", "unplug", "battery") {
-                    if shownAny { CardDivider() }
-                    let _ = (shownAny = true)
-                    ToggleRow(icon: "bolt.fill", title: "Count Energy Since Unplug", subtitle: "Track energy usage from unplug time", isOn: $store.energySinceUnplug)
-                }
-                if !shownAny && !matches("battery", "ring", "percent", "time", "estimate", "charge") {
-                    Text("No settings match \"\(q)\"")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 20)
-                }
-            }
-        }
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -1161,33 +680,37 @@ class SettingsWindowController: NSWindowController {
     private let store = SettingsStore()
 
     convenience init() {
+        let screenVisible = NSScreen.main?.visibleFrame.height ?? 900
+        let windowHeight = min(680 * 1.2, screenVisible - 80)
+
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 720, height: 540),
-            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: windowHeight),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
 
-        window.title = "Settings"
+        window.minSize = NSSize(width: 480, height: 420)
+        window.maxSize = NSSize(width: 780, height: 1200)
+        window.title = "Flagship"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
-        window.backgroundColor = NSColor(white: 0.095, alpha: 1.0)
         window.center()
         window.level = .normal
         window.appearance = NSAppearance(named: .darkAqua)
 
         self.init(window: window)
 
-        let rootView = FlagshipSettingsRootView(
+        let rootView = FlagshipSettingsFormView(
             store: store,
             onResetDefaults: { [weak self] in self?.resetDefaults() },
             onOpenReleases: { NSWorkspace.shared.open(UpdateChecker.releasesURL) }
         )
-        let hostingView = NSHostingView(rootView: rootView)
-        hostingView.frame = window.contentView!.bounds
-        hostingView.autoresizingMask = [.width, .height]
-        window.contentView?.addSubview(hostingView)
+        window.contentViewController = NSHostingController(rootView: rootView)
+        // NSHostingController overrides the initial size with the SwiftUI fitting size; enforce ours.
+        window.setContentSize(NSSize(width: 480, height: windowHeight))
+        window.center()
     }
 
     @objc func resetDefaults() {
