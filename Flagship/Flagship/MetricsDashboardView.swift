@@ -243,23 +243,33 @@ final class MetricsDashboardView: NSView {
         timeToFull: Int?
     ) -> Int? {
         if isCharging {
-            // Charging toward 80% when below 80%, or 100% if already at/above 80%
-            if percent < 80 {
+            let target = Preferences.shared.batteryChargeTarget
+            guard percent < target else { return nil }
+            if target == 100 {
+                if let full = timeToFull, full > 0, full < 6000 {
+                    return full
+                }
                 if let smart = readSmartBatteryMetrics(), smart.amperage > 50 {
-                    let targetMAh = Double(smart.rawMax) * 0.80
+                    let remainingMAh = max(0.0, Double(smart.rawMax) - Double(smart.rawCurrent))
+                    let mins = Int((remainingMAh / Double(smart.amperage) * 60.0).rounded())
+                    if mins > 0 && mins < 6000 { return mins }
+                }
+                return nil
+            } else {
+                if let smart = readSmartBatteryMetrics(), smart.amperage > 50 {
+                    let targetMAh = Double(smart.rawMax) * (Double(target) / 100.0)
                     let remainingMAh = max(0.0, targetMAh - Double(smart.rawCurrent))
                     let mins = Int((remainingMAh / Double(smart.amperage) * 60.0).rounded())
                     if mins > 0 && mins < 6000 { return mins }
                 }
-                if let full = timeToFull, full > 0, full < 6000 {
-                    let ratio = Double(80 - percent) / Double(100 - percent)
-                    let mins = max(1, Int((Double(full) * ratio * 0.72).rounded()))
+                if let full = timeToFull, full > 0, full < 6000, percent < 100 {
+                    let ratio = Double(target - percent) / Double(100 - percent)
+                    let cvFactor = target <= 85 ? 0.72 : 0.85
+                    let mins = max(1, Int((Double(full) * ratio * cvFactor).rounded()))
                     return mins
                 }
-            } else if percent < 100, let full = timeToFull, full > 0, full < 6000 {
-                return full
+                return nil
             }
-            return nil
         }
 
         if !onACPower {
@@ -333,6 +343,7 @@ final class MetricsDashboardView: NSView {
     }
 
     func applyPreferences() {
+        refreshBatteryStatus()
         layoutHeaderRightItems()
         needsDisplay = true
     }

@@ -45,6 +45,7 @@ private final class SettingsStore: ObservableObject {
     @Published var colorMetrics: Bool { didSet { sync(\.colorMetrics, colorMetrics) } }
     @Published var batteryDisplayMode: BatteryDisplayMode { didSet { sync(\.batteryDisplayMode, batteryDisplayMode) } }
     @Published var showBatteryTimeEstimate: Bool { didSet { sync(\.showBatteryTimeEstimate, showBatteryTimeEstimate) } }
+    @Published var batteryChargeTarget: Int { didSet { sync(\.batteryChargeTarget, batteryChargeTarget) } }
     @Published var lockedInterface: String? { didSet { sync(\.lockedInterface, lockedInterface) } }
     @Published var temperatureAveragingWindow: Int { didSet { sync(\.temperatureAveragingWindow, temperatureAveragingWindow) } }
     @Published var energyAveragingWindow: Int { didSet { sync(\.energyAveragingWindow, energyAveragingWindow) } }
@@ -79,6 +80,7 @@ private final class SettingsStore: ObservableObject {
         self.colorMetrics = p.colorMetrics
         self.batteryDisplayMode = p.batteryDisplayMode
         self.showBatteryTimeEstimate = p.showBatteryTimeEstimate
+        self.batteryChargeTarget = p.batteryChargeTarget
         self.lockedInterface = p.lockedInterface
         self.temperatureAveragingWindow = p.temperatureAveragingWindow
         self.energyAveragingWindow = p.energyAveragingWindow
@@ -131,6 +133,7 @@ private final class SettingsStore: ObservableObject {
         if colorMetrics != p.colorMetrics { colorMetrics = p.colorMetrics }
         if batteryDisplayMode != p.batteryDisplayMode { batteryDisplayMode = p.batteryDisplayMode }
         if showBatteryTimeEstimate != p.showBatteryTimeEstimate { showBatteryTimeEstimate = p.showBatteryTimeEstimate }
+        if batteryChargeTarget != p.batteryChargeTarget { batteryChargeTarget = p.batteryChargeTarget }
         if lockedInterface != p.lockedInterface { lockedInterface = p.lockedInterface }
         if temperatureAveragingWindow != p.temperatureAveragingWindow { temperatureAveragingWindow = p.temperatureAveragingWindow }
         if energyAveragingWindow != p.energyAveragingWindow { energyAveragingWindow = p.energyAveragingWindow }
@@ -773,6 +776,27 @@ private struct FlagshipSettingsRootView: View {
                     isOn: $store.showBatteryTimeEstimate,
                     disabled: store.batteryDisplayMode == .off
                 )
+                HStack(spacing: 12) {
+                    Text("Charge time target")
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle((store.batteryDisplayMode == .off || !store.showBatteryTimeEstimate) ? Theme.textMuted : Theme.textPrimary.opacity(0.85))
+                    Spacer(minLength: 12)
+                    Picker("", selection: $store.batteryChargeTarget) {
+                        Text("70%").tag(70)
+                        Text("75%").tag(75)
+                        Text("80%").tag(80)
+                        Text("85%").tag(85)
+                        Text("90%").tag(90)
+                        Text("95%").tag(95)
+                        Text("100% (Full)").tag(100)
+                    }
+                    .labelsHidden()
+                    .frame(width: 118)
+                    .disabled(store.batteryDisplayMode == .off || !store.showBatteryTimeEstimate)
+                }
+                .padding(.leading, 38)
+                .padding(.top, 2)
+                .padding(.bottom, 11)
             }
 
             SectionHeader(title: "Graphs & Sensors")
@@ -996,7 +1020,7 @@ private struct FlagshipSettingsRootView: View {
     // MARK: - About Page
 
     private var aboutPage: some View {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.3.4"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.0"
         return VStack(alignment: .leading, spacing: 14) {
             pageTitle(.about)
 
