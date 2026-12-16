@@ -373,56 +373,63 @@ private struct FlagshipSettingsFormView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Fixed single-line header next to traffic lights (no macOS 26 Liquid Glass toolbar pill)
-            HStack(spacing: 8) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 32, height: 32)
-                Text("Flagship")
-                    .font(.system(size: 20, weight: .semibold))
-                Text("v\(appVersion)")
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(.secondary)
+        Form {
+            // ── APP HEADER CARD ──
+            Section {
+                HStack(spacing: 12) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 40, height: 40)
 
-                Spacer()
-
-                if store.updateAvailable {
-                    Button {
-                        onOpenReleases()
-                    } label: {
-                        HStack(spacing: 4.5) {
-                            Image(systemName: "arrow.down")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text("Update App")
-                                .font(.system(size: 12, weight: .medium))
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("Flagship")
+                                .font(.system(size: 16, weight: .semibold))
+                            Text("v\(appVersion)")
+                                .font(.system(size: 12, weight: .regular))
+                                .foregroundStyle(.secondary)
                         }
-                        .foregroundStyle(Color(nsColor: NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue))
-                        .padding(.horizontal, 12)
-                        .frame(height: 26)
-                        .background(
-                            Capsule()
-                                .fill(Color(nsColor: .systemBlue).opacity(0.08))
-                        )
-                        .overlay(
-                            Capsule()
-                                .stroke(Color(nsColor: .systemBlue).opacity(0.55), lineWidth: 1)
-                        )
-                        .contentShape(Capsule())
+
+                        Link(destination: URL(string: "https://github.com/BeNDYGo")!) {
+                            Text("Developed by BeNDYGo")
+                                .font(.caption)
+                                .foregroundStyle(Color(nsColor: .systemBlue))
+                        }
                     }
-                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    if store.updateAvailable {
+                        Button {
+                            onOpenReleases()
+                        } label: {
+                            HStack(spacing: 4.5) {
+                                Image(systemName: "arrow.down")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text("Update App")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .foregroundStyle(Color(nsColor: NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue))
+                            .padding(.horizontal, 12)
+                            .frame(height: 26)
+                            .background(
+                                Capsule()
+                                    .fill(Color(nsColor: .systemBlue).opacity(0.08))
+                            )
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color(nsColor: .systemBlue).opacity(0.55), lineWidth: 1)
+                            )
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
+                .padding(.vertical, 2)
             }
-            .padding(.leading, 78)
-            .padding(.trailing, 16)
-            .frame(height: 52)
-            .ignoresSafeArea(.container, edges: .top)
 
-            Divider()
-
-            Form {
-                // ── MENU BAR ──
+            // ── MENU BAR ──
                 Section("Menu Bar") {
                     Toggle(isOn: $store.showFlag) {
                         FormRowLabel(
@@ -652,25 +659,10 @@ private struct FlagshipSettingsFormView: View {
                     }
                 } header: {
                     Text("General")
-                } footer: {
-                    HStack(spacing: 4) {
-                        Spacer()
-                        Text("Developed by")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Button("BeNDYGo") {
-                            NSWorkspace.shared.open(URL(string: "https://github.com/BeNDYGo")!)
-                        }
-                        .buttonStyle(.link)
-                        .font(.caption)
-                        Spacer()
-                    }
-                    .padding(.top, 6)
                 }
             }
             .formStyle(.grouped)
-        }
-        .preferredColorScheme(.dark)
+            .preferredColorScheme(.dark)
     }
 }
 
@@ -685,16 +677,16 @@ class SettingsWindowController: NSWindowController {
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: windowHeight),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
 
         window.minSize = NSSize(width: 480, height: 420)
         window.maxSize = NSSize(width: 780, height: 1200)
-        window.title = "Flagship"
+        window.title = "Flagship Settings"
         window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
+        window.titleVisibility = .visible
         window.isMovableByWindowBackground = true
         window.center()
         window.level = .normal
