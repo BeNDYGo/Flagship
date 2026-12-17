@@ -22,7 +22,6 @@ private final class SettingsStore: ObservableObject {
     @Published var colorMetrics: Bool { didSet { sync(\.colorMetrics, colorMetrics) } }
     @Published var batteryDisplayMode: BatteryDisplayMode { didSet { sync(\.batteryDisplayMode, batteryDisplayMode) } }
     @Published var showBatteryTimeEstimate: Bool { didSet { sync(\.showBatteryTimeEstimate, showBatteryTimeEstimate) } }
-    @Published var batteryChargeTarget: Int { didSet { sync(\.batteryChargeTarget, batteryChargeTarget) } }
     @Published var lockedInterface: String? { didSet { sync(\.lockedInterface, lockedInterface) } }
     @Published var temperatureAveragingWindow: Int { didSet { sync(\.temperatureAveragingWindow, temperatureAveragingWindow) } }
     @Published var energyAveragingWindow: Int { didSet { sync(\.energyAveragingWindow, energyAveragingWindow) } }
@@ -56,7 +55,6 @@ private final class SettingsStore: ObservableObject {
         self.colorMetrics = p.colorMetrics
         self.batteryDisplayMode = p.batteryDisplayMode
         self.showBatteryTimeEstimate = p.showBatteryTimeEstimate
-        self.batteryChargeTarget = p.batteryChargeTarget
         self.lockedInterface = p.lockedInterface
         self.temperatureAveragingWindow = p.temperatureAveragingWindow
         self.energyAveragingWindow = p.energyAveragingWindow
@@ -110,7 +108,6 @@ private final class SettingsStore: ObservableObject {
         if colorMetrics != p.colorMetrics { colorMetrics = p.colorMetrics }
         if batteryDisplayMode != p.batteryDisplayMode { batteryDisplayMode = p.batteryDisplayMode }
         if showBatteryTimeEstimate != p.showBatteryTimeEstimate { showBatteryTimeEstimate = p.showBatteryTimeEstimate }
-        if batteryChargeTarget != p.batteryChargeTarget { batteryChargeTarget = p.batteryChargeTarget }
         if lockedInterface != p.lockedInterface { lockedInterface = p.lockedInterface }
         if temperatureAveragingWindow != p.temperatureAveragingWindow { temperatureAveragingWindow = p.temperatureAveragingWindow }
         if energyAveragingWindow != p.energyAveragingWindow { energyAveragingWindow = p.energyAveragingWindow }
@@ -509,18 +506,6 @@ private struct FlagshipSettingsFormView: View {
                     Toggle("Show Battery Time Estimate", isOn: $store.showBatteryTimeEstimate)
                         .padding(.leading, 37)
                         .disabled(store.batteryDisplayMode == .off)
-
-                    Picker("Charge Time Target", selection: $store.batteryChargeTarget) {
-                        Text("70%").tag(70)
-                        Text("75%").tag(75)
-                        Text("80%").tag(80)
-                        Text("85%").tag(85)
-                        Text("90%").tag(90)
-                        Text("95%").tag(95)
-                        Text("100% (Full)").tag(100)
-                    }
-                    .padding(.leading, 37)
-                    .disabled(store.batteryDisplayMode == .off || !store.showBatteryTimeEstimate)
                     }
 
                     Picker(selection: $store.temperatureAveragingWindow) {

@@ -1,5 +1,4 @@
 import Cocoa
-import IOKit
 import IOKit.ps
 
 final class MetricsDashboardView: NSView {
@@ -27,7 +26,7 @@ final class MetricsDashboardView: NSView {
         let isLowBattery: Bool
         let onACPower: Bool
         let isCharging: Bool
-        /// Estimated minutes remaining (to 80% / 100% when charging, or to empty when discharging).
+        /// macOS estimate in minutes until full or empty.
         let estimatedMinutes: Int?
     }
 
@@ -210,85 +209,21 @@ final class MetricsDashboardView: NSView {
                 continue
             }
             let percent = max(0, min(100, Int((Double(current) / Double(maxCap) * 100.0).rounded())))
-            let onACPower = (desc[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
+            let powerState = desc[kIOPSPowerSourceStateKey] as? String
+            let onACPower = powerState == kIOPSACPowerValue
             let isCharging = desc[kIOPSIsChargingKey] as? Bool ?? false
             let isLowBattery = percent <= 20 || IOPSGetBatteryWarningLevel() != kIOPSLowBatteryWarningNone
-            let estimatedMinutes = estimateBatteryMinutes(
-                percent: percent,
-                onACPower: onACPower,
-                isCharging: isCharging,
-                timeToEmpty: desc[kIOPSTimeToEmptyKey] as? Int,
-                timeToFull: desc[kIOPSTimeToFullChargeKey] as? Int
-            )
+            let estimatedMinutes: Int?
+            if isCharging {
+                estimatedMinutes = desc[kIOPSTimeToFullChargeKey] as? Int
+            } else if powerState == kIOPSBatteryPowerValue {
+                estimatedMinutes = desc[kIOPSTimeToEmptyKey] as? Int
+            } else {
+                estimatedMinutes = nil
+            }
             return BatteryStatus(percent: percent, isLowBattery: isLowBattery,
                                  onACPower: onACPower, isCharging: isCharging,
                                  estimatedMinutes: estimatedMinutes)
-        }
-        return nil
-    }
-
-    private static func readSmartBatteryMetrics() -> (rawCurrent: Int, rawMax: Int, amperage: Int)? {
-        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
-        guard service != 0 else { return nil }
-        defer { IOObjectRelease(service) }
-        var propsRef: Unmanaged<CFMutableDictionary>?
-        guard IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
-              let props = propsRef?.takeRetainedValue() as? [String: Any] else {
-            return nil
-        }
-        guard let rawCurrent = props["AppleRawCurrentCapacity"] as? Int,
-              let rawMax = props["AppleRawMaxCapacity"] as? Int, rawMax > 0,
-              let amperage = props["InstantAmperage"] as? Int else {
-            return nil
-        }
-        return (rawCurrent, rawMax, amperage)
-    }
-
-    private static func estimateBatteryMinutes(
-        percent: Int,
-        onACPower: Bool,
-        isCharging: Bool,
-        timeToEmpty: Int?,
-        timeToFull: Int?
-    ) -> Int? {
-        if isCharging {
-            let target = Preferences.shared.batteryChargeTarget
-            guard percent < target else { return nil }
-            if target == 100 {
-                if let full = timeToFull, full > 0, full < 6000 {
-                    return full
-                }
-                if let smart = readSmartBatteryMetrics(), smart.amperage > 50 {
-                    let remainingMAh = max(0.0, Double(smart.rawMax) - Double(smart.rawCurrent))
-                    let mins = Int((remainingMAh / Double(smart.amperage) * 60.0).rounded())
-                    if mins > 0 && mins < 6000 { return mins }
-                }
-                return nil
-            } else {
-                if let smart = readSmartBatteryMetrics(), smart.amperage > 50 {
-                    let targetMAh = Double(smart.rawMax) * (Double(target) / 100.0)
-                    let remainingMAh = max(0.0, targetMAh - Double(smart.rawCurrent))
-                    let mins = Int((remainingMAh / Double(smart.amperage) * 60.0).rounded())
-                    if mins > 0 && mins < 6000 { return mins }
-                }
-                if let full = timeToFull, full > 0, full < 6000, percent < 100 {
-                    let ratio = Double(target - percent) / Double(100 - percent)
-                    let cvFactor = target <= 85 ? 0.72 : 0.85
-                    let mins = max(1, Int((Double(full) * ratio * cvFactor).rounded()))
-                    return mins
-                }
-                return nil
-            }
-        }
-
-        if !onACPower {
-            if let empty = timeToEmpty, empty > 0, empty < 6000 {
-                return empty
-            }
-            if let smart = readSmartBatteryMetrics(), smart.amperage < -50 {
-                let mins = Int((Double(smart.rawCurrent) / Double(-smart.amperage) * 60.0).rounded())
-                if mins > 0 && mins < 6000 { return mins }
-            }
         }
         return nil
     }

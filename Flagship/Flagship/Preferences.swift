@@ -136,18 +136,6 @@ class Preferences {
         set { defaults.set(newValue, forKey: "showBatteryTimeEstimate"); notify() }
     }
 
-    /// Target battery percentage for charging time estimation (70...100, default 100).
-    var batteryChargeTarget: Int {
-        get {
-            let val = defaults.object(forKey: "batteryChargeTarget") as? Int ?? 100
-            return max(70, min(100, val))
-        }
-        set {
-            defaults.set(max(70, min(100, newValue)), forKey: "batteryChargeTarget")
-            notify()
-        }
-    }
-
     var showFlag: Bool {
         get { defaults.object(forKey: "showFlag") as? Bool ?? true }
         set { 

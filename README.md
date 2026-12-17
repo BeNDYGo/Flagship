@@ -26,15 +26,27 @@
   </p>
 </div>
 
-| Full Dashboard | Compact Mode (Live Activity Collapsed) | Flagship Settings |
-| :---: | :---: | :---: |
-| ![Metrics Dashboard](Screenshot2.png) | ![Compact Mode](Screenshot4.png) | ![Flagship Settings](Screenshot3.png) |
+<table align="center">
+  <tr>
+    <th>Full Dashboard</th>
+    <th>Compact Mode (Live Activity Collapsed)</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="Screenshot2.png" width="380" alt="Metrics Dashboard" /></td>
+    <td align="center"><img src="Screenshot4.png" width="380" alt="Compact Mode" /></td>
+  </tr>
+</table>
+
+<div align="center">
+  <p><strong>Flagship Settings</strong></p>
+  <img src="Screenshot3.png" width="450" alt="Flagship Settings" />
+</div>
 
 
 ## Key Features
 
 - **Compact menu bar indicator**: Two-line display showing current upload and download speeds, country flag / external IP, CPU load, used RAM (with optional Swap inclusion), and temperature.
-- **Pop-up metrics dashboard**: 5-minute historical sparkline graphs for each metric (CPU, RAM, temperature, and combined network graph), plus a live battery indicator in the header with a circular charge ring (`Off` / `Percent` / `Ring & %`), charging/adapter state distinction, color-coded normal / Low Power Mode / low-battery states, and optional **estimated battery time remaining** (time to empty on battery or estimated charge time to a configurable target of 70%–100%).
+- **Pop-up metrics dashboard**: 5-minute historical sparkline graphs for each metric (CPU, RAM, temperature, and combined network graph), plus a live battery indicator in the header with a circular charge ring (`Off` / `Percent` / `Ring & %`), charging/adapter state distinction, color-coded normal / Low Power Mode / low-battery states, and optional **macOS estimates for time to empty or time to full charge**.
 - **Collapsible Live Activity tiles**: One-click collapsible graph section to instantly switch into a compact process monitor view.
 - **Top processes and battery drain tracking**: Scrollable top-10 process list (with configurable visible row count from 3 to 10 and smooth edge fade) across CPU, RAM, and Energy tabs. The **RAM** tab supports an optional live **Swap** indicator right in the `TOP PROCESSES · SWAP ...` header. The **Energy** tab with **Since Unplug** mode calculates battery discharge percentage per app since disconnection from power (with unified `TOP PROCESSES · XH YM` window header), grouping background macOS system daemons.
 - **Country flag and external IP lookup**: Automatic geolocation detection with country flag display, reacting instantly to network and VPN changes.
@@ -103,7 +115,7 @@ To build the application yourself, you will need Xcode Command Line Tools.
 3. **Background resource sampling**: All polling runs once per second on a dedicated serial background queue `flagship.system` (`qos: .utility`), never blocking the main UI thread.
 4. **RAM and Swap measurement formula**: Used memory is calculated as `active + wired + compressed` from `host_statistics64` (1 GB = 1024³ bytes). Active swapfile usage is read via `sysctl` (`vm.swapusage`) for both *Add Swap to Menu Bar Memory* and the optional *Show Swap in RAM Processes* header indicator.
 5. **CPU temperature sampling and smoothing**: Read directly through IOKit from the `AppleSMC` driver. Features a moving average filter (CPU Temp Smoothing up to 30 seconds) to mitigate short thermal spikes, alongside a Highlight Thermal Bursts indicator.
-6. **Battery ring and time estimation**: The header indicator supports three modes (`Off`, `Percent`, `Ring & %`) and distinguishes active charging from holding on AC power. Estimated time remaining uses `kIOPSTimeToEmptyKey` (with `AppleSmartBattery` `InstantAmperage` fallback) when discharging, and computes time to **80%** during constant-current charging from `AppleRawCurrentCapacity`, `AppleRawMaxCapacity`, and `InstantAmperage` (falling back to `kIOPSTimeToFullChargeKey`, and targeting 100% once at or above 80%).
+6. **Battery ring and time estimation**: The header indicator supports three modes (`Off`, `Percent`, `Ring & %`) and distinguishes active charging from holding on AC power. Flagship uses only the macOS estimates for time to empty (`kIOPSTimeToEmptyKey`) and time to full charge (`kIOPSTimeToFullChargeKey`). Missing or nonpositive estimates are hidden. Macs without a built-in battery show no battery indicator.
 7. **Process and Energy tracking**: Aggregates CPU load, physical RAM allocation, and power drain deltas using IOKit (`IOPMPowerSource`), displaying a scrollable top-10 list per category with edge fading. In *Since Unplug* mode, app energy consumption is tracked against total battery drain. Helper processes, including system WebKit and video services, are grouped with their responsible application using the dynamically loaded private macOS API `responsibility_get_pid_responsible_for_pid`. No additional user permission is required; if the API or application owner is unavailable, grouping falls back to bundle and executable paths. Remaining macOS system daemons are consolidated under the unified `macOS System` item. Previously recorded energy history retains its original attribution.
 8. **Network accounting and VPN handling**: In Auto mode, the monitor tallies only physical adapters (`en*`, `pdp_ip*`). Virtual tunnel interfaces (`utun*`) are excluded from the total to prevent double-counting traffic already routed through the physical adapter. When an interface is locked manually to a specific `utun*`, only that tunnel's traffic is counted.
 9. **Speed measurement accuracy**: Speeds are calculated using the byte delta divided by actual elapsed astronomical time (`uptimeNanoseconds`), rather than assuming a precise 1.000-second timer interval. When a new interface appears, a baseline snapshot is taken first to prevent artificial speed spikes. If a locked interface disconnects, speed immediately drops to zero.
