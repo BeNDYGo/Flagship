@@ -16,6 +16,7 @@ private final class SettingsStore: ObservableObject {
     @Published var showMemory: Bool { didSet { sync(\.showMemory, showMemory) } }
     @Published var addSwapToMenuBarMemory: Bool { didSet { sync(\.addSwapToMenuBarMemory, addSwapToMenuBarMemory) } }
     @Published var showSwapInTopProcesses: Bool { didSet { sync(\.showSwapInTopProcesses, showSwapInTopProcesses) } }
+    @Published var topProcessesVisibleCount: Int { didSet { sync(\.topProcessesVisibleCount, topProcessesVisibleCount) } }
     @Published var showTemperature: Bool { didSet { sync(\.showTemperature, showTemperature) } }
     @Published var highlightThermalSpikes: Bool { didSet { sync(\.highlightThermalSpikes, highlightThermalSpikes) } }
     @Published var colorMetrics: Bool { didSet { sync(\.colorMetrics, colorMetrics) } }
@@ -49,6 +50,7 @@ private final class SettingsStore: ObservableObject {
         self.showMemory = p.showMemory
         self.addSwapToMenuBarMemory = p.addSwapToMenuBarMemory
         self.showSwapInTopProcesses = p.showSwapInTopProcesses
+        self.topProcessesVisibleCount = p.topProcessesVisibleCount
         self.showTemperature = p.showTemperature
         self.highlightThermalSpikes = p.highlightThermalSpikes
         self.colorMetrics = p.colorMetrics
@@ -102,6 +104,7 @@ private final class SettingsStore: ObservableObject {
         if showMemory != p.showMemory { showMemory = p.showMemory }
         if addSwapToMenuBarMemory != p.addSwapToMenuBarMemory { addSwapToMenuBarMemory = p.addSwapToMenuBarMemory }
         if showSwapInTopProcesses != p.showSwapInTopProcesses { showSwapInTopProcesses = p.showSwapInTopProcesses }
+        if topProcessesVisibleCount != p.topProcessesVisibleCount { topProcessesVisibleCount = p.topProcessesVisibleCount }
         if showTemperature != p.showTemperature { showTemperature = p.showTemperature }
         if highlightThermalSpikes != p.highlightThermalSpikes { highlightThermalSpikes = p.highlightThermalSpikes }
         if colorMetrics != p.colorMetrics { colorMetrics = p.colorMetrics }
@@ -188,14 +191,6 @@ private struct IconBadge: View {
                 .foregroundStyle(Color.white.opacity(0.78))
         }
         .frame(width: 26, height: 26)
-    }
-}
-
-private extension View {
-    /// Dependent option: indented, no separator linking it to its parent row.
-    func subRow() -> some View {
-        self.padding(.leading, 37)
-            .listRowSeparator(.hidden, edges: .top)
     }
 }
 
@@ -447,18 +442,19 @@ private struct FlagshipSettingsFormView: View {
                         )
                     }
 
-                    Toggle(isOn: $store.showSpeed) {
-                        FormRowLabel(
-                            icon: "arrow.up.arrow.down",
-                            title: "Show Network Speed",
-                            subtitle: "Live download and upload throughput in the menu bar"
-                        )
-                    }
-                    .listRowSeparator(.hidden, edges: .bottom)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: $store.showSpeed) {
+                            FormRowLabel(
+                                icon: "arrow.up.arrow.down",
+                                title: "Show Network Speed",
+                                subtitle: "Live download and upload throughput in the menu bar"
+                            )
+                        }
 
-                    Toggle("Show Direction Arrows (↓ / ↑)", isOn: $store.showArrows)
-                        .subRow()
-                        .disabled(!store.showSpeed)
+                        Toggle("Show Direction Arrows (↓ / ↑)", isOn: $store.showArrows)
+                            .padding(.leading, 37)
+                            .disabled(!store.showSpeed)
+                    }
 
                     Toggle(isOn: $store.showCPU) {
                         FormRowLabel(
@@ -468,31 +464,33 @@ private struct FlagshipSettingsFormView: View {
                         )
                     }
 
-                    Toggle(isOn: $store.showMemory) {
-                        FormRowLabel(
-                            icon: "memorychip",
-                            title: "Show Memory Usage",
-                            subtitle: "Display active RAM consumption in gigabytes"
-                        )
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: $store.showMemory) {
+                            FormRowLabel(
+                                icon: "memorychip",
+                                title: "Show Memory Usage",
+                                subtitle: "Display active RAM consumption in gigabytes"
+                            )
+                        }
+
+                        Toggle("Add Swap to Menu Bar Memory", isOn: $store.addSwapToMenuBarMemory)
+                            .padding(.leading, 37)
+                            .disabled(!store.showMemory)
                     }
-                    .listRowSeparator(.hidden, edges: .bottom)
 
-                    Toggle("Add Swap to Menu Bar Memory", isOn: $store.addSwapToMenuBarMemory)
-                        .subRow()
-                        .disabled(!store.showMemory)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: $store.showTemperature) {
+                            FormRowLabel(
+                                icon: "thermometer.medium",
+                                title: "Show CPU Temperature",
+                                subtitle: "Display smoothed processor thermal reading"
+                            )
+                        }
 
-                    Toggle(isOn: $store.showTemperature) {
-                        FormRowLabel(
-                            icon: "thermometer.medium",
-                            title: "Show CPU Temperature",
-                            subtitle: "Display smoothed processor thermal reading"
-                        )
+                        Toggle("Highlight Thermal Bursts", isOn: $store.highlightThermalSpikes)
+                            .padding(.leading, 37)
+                            .disabled(!store.showTemperature)
                     }
-                    .listRowSeparator(.hidden, edges: .bottom)
-
-                    Toggle("Highlight Thermal Bursts", isOn: $store.highlightThermalSpikes)
-                        .subRow()
-                        .disabled(!store.showTemperature)
 
                     Toggle(isOn: $store.colorMetrics) {
                         FormRowLabel(
@@ -541,6 +539,22 @@ private struct FlagshipSettingsFormView: View {
 
                 // ── TOP PROCESSES ──
                 Section("Top Processes") {
+                    HStack {
+                        FormRowLabel(
+                            icon: "list.number",
+                            title: "Visible Processes",
+                            subtitle: "Number of process rows shown in the menu (3–10)"
+                        )
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Text("\(store.topProcessesVisibleCount)")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                            Stepper("", value: $store.topProcessesVisibleCount, in: 3...10)
+                                .labelsHidden()
+                        }
+                    }
+
                     Toggle(isOn: $store.showSwapInTopProcesses) {
                         FormRowLabel(
                             icon: "internaldrive",

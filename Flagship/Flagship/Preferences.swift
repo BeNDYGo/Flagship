@@ -64,6 +64,18 @@ class Preferences {
         set { defaults.set(newValue, forKey: "showSwapInTopProcesses"); notify() }
     }
 
+    /// Number of visible rows in the Top Processes list in the dropdown menu (3...10, default 5).
+    var topProcessesVisibleCount: Int {
+        get {
+            let val = defaults.object(forKey: "topProcessesVisibleCount") as? Int ?? 5
+            return max(3, min(10, val))
+        }
+        set {
+            defaults.set(max(3, min(10, newValue)), forKey: "topProcessesVisibleCount")
+            notify()
+        }
+    }
+
     var showTemperature: Bool {
         get { defaults.object(forKey: "showTemperature") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "showTemperature"); notify() }

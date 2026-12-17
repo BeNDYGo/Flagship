@@ -44,7 +44,6 @@ final class MetricsDashboardView: NSView {
     private var momentumVelocity: CGFloat = 0
     private var momentumLastTick: CFTimeInterval = 0
     private static let viewWidth: CGFloat = 392
-    private static let fullHeight: CGFloat = 408
     /// Vertical space occupied by the tiles (cards + gap before the divider).
     private static let cardsBlockHeight: CGFloat = 232
     private static let cardInset: CGFloat = 10
@@ -53,7 +52,7 @@ final class MetricsDashboardView: NSView {
     private static let cardCornerRadius: CGFloat = 14
     private static let processListTopY: CGFloat = 300
     private static let processRowHeight: CGFloat = 21
-    private static let processListHeight: CGFloat = 105
+    private static let processListBottomPadding: CGFloat = 3
     private static let processEdgeFadeHeight: CGFloat = 24
     private static let nonPreciseScrollLineStep: CGFloat = 14
     private static let headerRightX: CGFloat = viewWidth - 14
@@ -71,12 +70,18 @@ final class MetricsDashboardView: NSView {
     private var tabContainerRect: NSRect {
         NSRect(x: Self.headerRightX - 162, y: 273 + sectionOffset, width: 162, height: 21)
     }
+    private var processListHeight: CGFloat {
+        CGFloat(Preferences.shared.topProcessesVisibleCount) * Self.processRowHeight
+    }
+    private var fullHeight: CGFloat {
+        Self.processListTopY + processListHeight + Self.processListBottomPadding
+    }
     private var processListRect: NSRect {
-        NSRect(x: 0, y: Self.processListTopY + sectionOffset, width: bounds.width, height: Self.processListHeight)
+        NSRect(x: 0, y: Self.processListTopY + sectionOffset, width: bounds.width, height: processListHeight)
     }
     private var processScrollHitRect: NSRect {
         let topY = Self.processListTopY + sectionOffset
-        return NSRect(x: 0, y: topY, width: bounds.width, height: max(Self.processListHeight, bounds.maxY - topY))
+        return NSRect(x: 0, y: topY, width: bounds.width, height: max(processListHeight, bounds.maxY - topY))
     }
     private var currentProcessItems: [ProcessDisplayItem] {
         switch selectedCategory {
@@ -87,12 +92,15 @@ final class MetricsDashboardView: NSView {
     }
     private var maxProcessScrollOffset: CGFloat {
         let contentHeight = CGFloat(currentProcessItems.count) * Self.processRowHeight
-        return max(0, contentHeight - Self.processListHeight)
+        return max(0, contentHeight - processListHeight)
     }
 
     init(history: MetricsHistory) {
         self.history = history
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.viewWidth, height: Self.fullHeight))
+        let initialHeight = Self.processListTopY
+            + CGFloat(Preferences.shared.topProcessesVisibleCount) * Self.processRowHeight
+            + Self.processListBottomPadding
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.viewWidth, height: initialHeight))
         appearance = NSAppearance(named: .darkAqua)
         applyCollapsedLayout()
         batteryStatus = Self.readBatteryStatus()
@@ -101,6 +109,7 @@ final class MetricsDashboardView: NSView {
         layoutHeaderRightItems()
         NotificationCenter.default.addObserver(self, selector: #selector(updateAvailabilityChanged), name: UpdateChecker.changedNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(powerStateChanged), name: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged), name: Preferences.changedNotification, object: nil)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Live CPU, memory, temperature, network history and top active processes")
@@ -389,10 +398,16 @@ final class MetricsDashboardView: NSView {
     }
 
     private func applyCollapsedLayout() {
-        let height = Self.fullHeight + sectionOffset
+        let height = fullHeight + sectionOffset
         if frame.height != height || frame.width != Self.viewWidth {
             setFrameSize(NSSize(width: Self.viewWidth, height: height))
         }
+    }
+
+    @objc private func preferencesChanged() {
+        applyCollapsedLayout()
+        processScrollOffset = min(maxProcessScrollOffset, max(0, processScrollOffset))
+        needsDisplay = true
     }
 
     private func toggleCollapsed() {

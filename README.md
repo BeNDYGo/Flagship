@@ -21,7 +21,8 @@
   </p>
 
   <p>
-    <img src="Screenshot1.png" alt="Flagship Menu Bar Indicator" />
+    <img src="Screenshot1.png" width="191" height="36" alt="Flagship Menu Bar Indicator (Light)" />
+    &nbsp;
   </p>
 </div>
 
@@ -33,13 +34,13 @@
 ## Key Features
 
 - **Compact menu bar indicator**: Two-line display showing current upload and download speeds, country flag / external IP, CPU load, used RAM (with optional Swap inclusion), and temperature.
-- **Pop-up metrics dashboard**: 5-minute historical sparkline graphs for each metric (CPU, RAM, temperature, and combined network graph), plus a live battery indicator in the header with a circular charge ring (`Off` / `Percent` / `Ring & %`), charging/adapter state distinction, color-coded normal / Low Power Mode / low-battery states, and optional **estimated battery time remaining** (time to empty on battery or estimated time to 80% / 100% while charging).
+- **Pop-up metrics dashboard**: 5-minute historical sparkline graphs for each metric (CPU, RAM, temperature, and combined network graph), plus a live battery indicator in the header with a circular charge ring (`Off` / `Percent` / `Ring & %`), charging/adapter state distinction, color-coded normal / Low Power Mode / low-battery states, and optional **estimated battery time remaining** (time to empty on battery or estimated charge time to a configurable target of 70%–100%).
 - **Collapsible Live Activity tiles**: One-click collapsible graph section to instantly switch into a compact process monitor view.
-- **Top processes and battery drain tracking**: Scrollable top-10 process list (with smooth edge fade) across CPU, RAM, and Energy tabs. The **RAM** tab supports an optional live **Swap** indicator right in the `TOP PROCESSES · SWAP ...` header. The **Energy** tab with **Since Unplug** mode calculates battery discharge percentage per app since disconnection from power (with unified `TOP PROCESSES · XH YM` window header), grouping background macOS system daemons.
+- **Top processes and battery drain tracking**: Scrollable top-10 process list (with configurable visible row count from 3 to 10 and smooth edge fade) across CPU, RAM, and Energy tabs. The **RAM** tab supports an optional live **Swap** indicator right in the `TOP PROCESSES · SWAP ...` header. The **Energy** tab with **Since Unplug** mode calculates battery discharge percentage per app since disconnection from power (with unified `TOP PROCESSES · XH YM` window header), grouping background macOS system daemons.
 - **Country flag and external IP lookup**: Automatic geolocation detection with country flag display, reacting instantly to network and VPN changes.
 - **Dynamic load coloring**: Configurable color-coded metrics based on load level and macOS Memory Pressure (green, yellow/orange, red), supporting both light and dark macOS appearance modes.
-- **Redesigned Settings window**: Modern sidebar navigation with live search (`Find a setting`), organized into **Menu Bar**, **Live Activity**, **Top Processes**, **Network & IP**, **General**, and **About**. Includes visual preview cards for the Battery Indicator, granular toggles for every metric, interface pinning, CPU Temp Smoothing, thermal burst highlighting, and live latency checks for Geo-IP providers.
-- **Update notifications**: Checks for new releases automatically (hourly and after waking from sleep) and displays an outlined `↓ Update App` pill button in the dashboard header and Settings sidebar (above **About**) when a newer version is available.
+- **Redesigned Settings window**: Native single-column macOS grouped Settings window organized into **Menu Bar**, **Battery & Live Activity**, **Top Processes**, **Network & IP**, **Country Lookup Services**, and **General**. Includes visual preview cards for the Battery Indicator, granular toggles for every metric, configurable visible process count, interface pinning, CPU Temp Smoothing, thermal burst highlighting, and live latency checks for Geo-IP providers.
+- **Update notifications**: Checks for new releases automatically (hourly and after waking from sleep) and displays an outlined `↓ Update App` pill button in the dashboard header and the top card of the Settings window when a newer version is available.
 - **Minimal resource footprint**: Native Swift/AppKit application querying SMC sensors and Mach kernel statistics directly without external dependencies.
 
 ---
