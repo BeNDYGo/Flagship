@@ -28,8 +28,8 @@
 
 <table align="center">
   <tr>
-    <th>Full Dashboard</th>
-    <th>Compact Mode (Live Activity Collapsed)</th>
+    <th></th>
+    <th></th>
   </tr>
   <tr>
     <td align="center"><img src="Screenshot2.png" width="380" alt="Metrics Dashboard" /></td>
@@ -38,8 +38,7 @@
 </table>
 
 <div align="center">
-  <p><strong>Flagship Settings</strong></p>
-  <img src="Screenshot3.png" width="450" alt="Flagship Settings" />
+  <img src="Screenshot3.png" width="450" alt="Настройки Flagship" />
 </div>
 
 

@@ -28,17 +28,16 @@
 
 <table align="center">
   <tr>
-    <th>Полный дашборд</th>
-    <th>Компактный режим (Live Activity свернут)</th>
+    <th></th>
+    <th></th>
   </tr>
   <tr>
-    <td align="center"><img src="Screenshot2.png" width="380" alt="Дашборд с графиками" /></td>
-    <td align="center"><img src="Screenshot4.png" width="380" alt="Компактный режим" /></td>
+    <td align="center"><img src="Screenshot2.png" width="380" alt="Metrics Dashboard" /></td>
+    <td align="center"><img src="Screenshot4.png" width="380" alt="Compact Mode" /></td>
   </tr>
 </table>
 
 <div align="center">
-  <p><strong>Настройки Flagship</strong></p>
   <img src="Screenshot3.png" width="450" alt="Настройки Flagship" />
 </div>
 
