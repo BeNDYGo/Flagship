@@ -125,7 +125,26 @@ To build the application yourself, you will need Xcode Command Line Tools.
 
 ---
 
-## Origin and License
+## License
 
-- Based on: [NetBar](https://github.com/mh-sudo) (MIT License).
-- License: MIT.
+Flagship is available under the [MIT License](LICENSE).
+
+## FAQ
+
+### Is Flagship a free alternative to iStat Menus or Stats?
+
+Yes. Flagship is a free, open-source macOS menu bar system monitor. Its two-line indicator shows live network speeds, CPU load and temperature, and RAM usage with optional swap. One click opens five-minute graphs and lists of the top processes by CPU, RAM, or energy. Flagship also shows a country flag for your public IP and estimates how much battery charge each app used since you unplugged your Mac.
+
+Stats also offers modules for GPU usage, disk activity, and Bluetooth devices. iStat Menus adds features such as weather, monitoring alerts, and fan control. See the [Stats feature list](https://github.com/exelban/stats#features) and [iStat Menus feature list](https://bjango.com/mac/istatmenus/).
+
+### Can Flagship monitor network speed over a VPN?
+
+Yes. In Auto mode, Flagship counts traffic on physical network interfaces and skips VPN tunnels to avoid counting the same traffic twice. To measure only the VPN tunnel, choose its `utun` interface under **Settings → Network & IP → Lock Interface**. The country flag follows the location of your public IP as your connection changes.
+
+### How can I see which apps drain my MacBook battery?
+
+Open the Flagship dashboard and select **Energy**. To estimate each app's share of the battery charge used since disconnecting from power, enable **Count Energy Since Unplug** under **Settings → Top Processes**.
+
+### Does Flagship work on Apple Silicon and Intel Macs?
+
+Yes. The universal build runs on both Apple Silicon and Intel Macs with macOS 13 Ventura or later. The dashboard shows battery status on Macs with a built-in battery.
