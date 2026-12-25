@@ -54,7 +54,6 @@ final class ProcessMonitor {
 
     private let queue = DispatchQueue(label: "flagship.process-monitor", qos: .utility)
     private var timer: DispatchSourceTimer?
-    private var warmUpTimer: DispatchSourceTimer?
     private let ownPid = getpid()
     private let logicalCores: Double = max(1.0, Double(ProcessInfo.processInfo.activeProcessorCount))
     private let totalRamBytes: Double = max(1.0, Double(ProcessInfo.processInfo.physicalMemory))
@@ -163,22 +162,7 @@ final class ProcessMonitor {
             self.isMenuOpen = true
             self.stopBackgroundTimer()
 
-            // 1. Immediately emit current snapshot from accumulated background history
             self.publishSample()
-
-            // 2. Fast warm-up at 350ms to establish fresh CPU rate
-            self.warmUpTimer?.cancel()
-            let warmUp = DispatchSource.makeTimerSource(queue: self.queue)
-            warmUp.schedule(deadline: .now() + .milliseconds(350))
-            warmUp.setEventHandler { [weak self] in
-                guard let self = self, self.isMenuOpen else { return }
-                self.publishSample()
-                self.warmUpTimer = nil
-            }
-            self.warmUpTimer = warmUp
-            warmUp.resume()
-
-            // 3. Repeating 1.0s foreground timer in sync with UI
             self.startForegroundTimer()
         }
     }
@@ -188,8 +172,6 @@ final class ProcessMonitor {
             guard let self = self else { return }
             self.isMenuOpen = false
             self.stopForegroundTimer()
-            self.warmUpTimer?.cancel()
-            self.warmUpTimer = nil
             self.scheduleBackgroundTimer()
         }
     }
@@ -200,8 +182,6 @@ final class ProcessMonitor {
             self.isMenuOpen = false
             self.stopForegroundTimer()
             self.stopBackgroundTimer()
-            self.warmUpTimer?.cancel()
-            self.warmUpTimer = nil
             self.prevCpuSamples.removeAll(keepingCapacity: true)
             self.prevEnergyByPid.removeAll(keepingCapacity: true)
             self.savePersistedState()
@@ -211,7 +191,8 @@ final class ProcessMonitor {
     private func startForegroundTimer() {
         stopForegroundTimer()
         let timer = DispatchSource.makeTimerSource(queue: self.queue)
-        timer.schedule(deadline: .now() + .seconds(1), repeating: .seconds(1), leeway: .milliseconds(100))
+        let interval = DispatchTimeInterval.milliseconds(100)
+        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(10))
         timer.setEventHandler { [weak self] in
             self?.publishSample()
         }
