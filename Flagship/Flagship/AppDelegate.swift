@@ -1,6 +1,7 @@
 import Cocoa
 import Foundation
 import Network
+import IOKit.ps
 
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
@@ -13,6 +14,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var networkChangeDetector: NetworkChangeDetector!
     private let systemMonitor = SystemMonitor()
     private let processMonitor = ProcessMonitor()
+    private var powerSource: CFRunLoopSource?
     private let history = MetricsHistory()
     private lazy var dashboard = MetricsDashboardView(history: history)
     private var monitorStarted = false
@@ -105,10 +107,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Start monitoring immediately
         startNetworkMonitor()
 
-        systemMonitor.onUpdate = { [weak self] cpu, memory in
+        systemMonitor.onUpdate = { [weak self] cpu, memory, processes in
             guard let self = self else { return }
             self.menuBarView.updateSystem(cpu: cpu, memory: memory)
             self.history.append(cpu: cpu, memory: memory)
+            if let processes, self.dashboard.isMenuOpen {
+                self.dashboard.updateTopProcesses(processes)
+            }
             self.dashboard.refresh()
             let temperature: String
             if cpu.temperature > 0 {
@@ -137,13 +142,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.menuBarView.setAccessibilityLabel(accessibilitySummary)
             self.updateMenuBarWidth()
         }
-        systemMonitor.start()
-        
-        processMonitor.onUpdate = { [weak self] snapshot in
-            self?.dashboard.updateTopProcesses(snapshot)
+        processMonitor.onBackgroundSnapshot = { [weak self] snapshot in
+            guard let self, !self.dashboard.isMenuOpen else { return }
+            self.dashboard.updateTopProcesses(snapshot)
         }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(willSleep),
+            name: NSWorkspace.willSleepNotification, object: nil)
+        powerSource = IOPSNotificationCreateRunLoopSource({ context in
+            guard let context else { return }
+            let delegate = Unmanaged<AppDelegate>.fromOpaque(context).takeUnretainedValue()
+            delegate.processMonitor.powerChanged()
+            delegate.dashboard.refreshBatteryStatus()
+        }, Unmanaged.passUnretained(self).toOpaque())?.takeRetainedValue()
+        if let powerSource { CFRunLoopAddSource(CFRunLoopGetMain(), powerSource, .commonModes) }
         processMonitor.start()
-        
+        systemMonitor.start(processMonitor: processMonitor)
+
         // Trigger an initial fetch
         ipFetcher.fetch()
         
@@ -225,8 +239,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateIPMenuItem()
     }
 
-    @objc func quitApp() {
+    @objc private func willSleep() {
+        processMonitor.flushEnergy()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let powerSource { CFRunLoopSourceInvalidate(powerSource) }
+        systemMonitor.stop()
         processMonitor.stop()
+    }
+
+    @objc func quitApp() {
         NSApplication.shared.terminate(nil)
     }
 }

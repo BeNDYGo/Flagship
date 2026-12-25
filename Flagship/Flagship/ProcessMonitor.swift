@@ -25,13 +25,11 @@ public struct ProcessDisplayItem {
     /// Fraction for the gauge bar (0.0 ... 1.0)
     public let fraction: Double
 
-    /// Formatted primary value string (e.g. "12.5%", "2.1 GB", "3.4 W")
+    /// Formatted primary value string (e.g. "12.5%", "2.1 GB")
     public let formattedValue: String
 
     public let normalizedCpuPercent: Double
     public let memoryBytes: UInt64
-    public let energyScore: Double
-    public let isWatts: Bool
 
     /// Energy tab only: battery drain attributed to this item, in % per hour (drives gauge color)
     public var energyRatePerHour: Double = 0.0
@@ -42,7 +40,7 @@ public struct TopProcessesSnapshot {
     public let memory: [ProcessDisplayItem]
     public let energy: [ProcessDisplayItem]
 
-    /// Minutes since the Mac was unplugged; non-nil only when "since unplug" mode drives the energy window.
+    /// Elapsed minutes in the current battery session.
     public var energySinceUnplugMinutes: Int? = nil
 
     public static let empty = TopProcessesSnapshot(cpu: [], memory: [], energy: [])
@@ -50,24 +48,24 @@ public struct TopProcessesSnapshot {
 
 final class ProcessMonitor {
     private static let topProcessLimit = 10
-    var onUpdate: ((TopProcessesSnapshot) -> Void)?
+    var onBackgroundSnapshot: ((TopProcessesSnapshot) -> Void)?
+    private var firstLiveUpdateAt: TimeInterval = 0
+    private var windowStart: TimeInterval = 0
+    private var cpuSeconds = [String: Double]()
+    private var lastContributor = [String: RawCandidate]()
+    private var previousOrder = [String]()
 
     private let queue = DispatchQueue(label: "flagship.process-monitor", qos: .utility)
     private var timer: DispatchSourceTimer?
-    private let ownPid = getpid()
     private let logicalCores: Double = max(1.0, Double(ProcessInfo.processInfo.activeProcessorCount))
     private let totalRamBytes: Double = max(1.0, Double(ProcessInfo.processInfo.physicalMemory))
 
     private var timebase = mach_timebase_info_data_t()
     private var prevCpuSamples = [pid_t: (totalTicks: UInt64, time: TimeInterval)]()
-    private var prevEnergyByPid = [pid_t: UInt64]()
-
-    private struct MinuteBucket: Codable {
-        var minuteIndex: Int64
-        var joulesByApp: [String: Double]
-        var batteryDrainPercent: Double = 0.0
-    }
-    private var energyBuckets: [MinuteBucket] = []
+    private var prevEnergyByPid = [pid_t: EnergyCounters]()
+    private let energy = EnergyStore(url: URL.applicationSupportDirectory
+        .appending(path: "Flagship/energy-state.json"))
+    private var collectingEnergy = false
 
     private struct TrackedAppMeta {
         let name: String
@@ -86,7 +84,6 @@ final class ProcessMonitor {
 
         static let system = ResolvedMeta(mainKey: "system:macos", displayName: "macOS System", appPath: "system:macos")
         static let simulator = ResolvedMeta(mainKey: "runtime:coresimulator", displayName: "Simulator", appPath: "runtime:coresimulator")
-        static let unattributed = ResolvedMeta(mainKey: "legacy:unattributed", displayName: "Unattributed", appPath: nil)
     }
     private var iconCache = [String: NSImage]()
     private var associatedApps = [String: Set<String>]()
@@ -106,52 +103,52 @@ final class ProcessMonitor {
     init(responsiblePID: ((pid_t) -> pid_t)? = ProcessMonitor.systemResponsiblePID) {
         self.responsiblePID = responsiblePID
         mach_timebase_info(&timebase)
-        loadPersistedState()
     }
 
-    // MARK: - Persistence (energy buckets + unplug session)
-
-    private struct PersistedState: Codable {
-        var buckets: [MinuteBucket]
-        var sessionStartMinute: Int64?
-        var lastExternal: Bool?
-        var batteryRefLevel: Double?
+    func flushEnergy() {
+        queue.sync { energy.save() }
     }
 
-    private var sessionStartMinute: Int64?
-    private var lastExternal: Bool?
-    private var lastSavedMinute: Int64 = 0
-
-    private lazy var stateURL: URL? = {
-        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
-        let folder = dir.appendingPathComponent("Flagship", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder.appendingPathComponent("energy-state.json")
-    }()
-
-    private func loadPersistedState() {
-        guard let url = stateURL,
-              let data = try? Data(contentsOf: url),
-              let state = try? JSONDecoder().decode(PersistedState.self, from: data) else { return }
-        energyBuckets = state.buckets
-        sessionStartMinute = state.sessionStartMinute
-        lastExternal = state.lastExternal
-        batteryRefLevel = state.batteryRefLevel
+    func powerChanged() {
+        let status = BatteryStatus.read()
+        queue.async { [weak self] in
+            guard let self else { return }
+            let wasCollecting = self.collectingEnergy
+            self.refreshPower(status)
+            if !wasCollecting && self.collectingEnergy {
+                // Establish fresh counter baselines immediately after unplugging.
+                self.collectProcesses()
+            }
+        }
     }
 
-    private func savePersistedState() {
-        guard let url = stateURL else { return }
-        let state = PersistedState(buckets: energyBuckets, sessionStartMinute: sessionStartMinute,
-                                   lastExternal: lastExternal, batteryRefLevel: batteryRefLevel)
-        if let data = try? JSONEncoder().encode(state) {
-            try? data.write(to: url, options: .atomic)
+    private func refreshPower(_ status: BatteryStatus? = BatteryStatus.read()) {
+        guard let battery = status else {
+            collectingEnergy = false
+            prevEnergyByPid.removeAll()
+            return
+        }
+        let level = battery.onACPower ? Double(battery.percent) : rawBatteryLevel() ?? Double(battery.percent)
+        energy.observe(level: level, external: battery.onACPower, now: Date.timeIntervalSinceReferenceDate)
+        collectingEnergy = energy.session.active && !battery.onACPower
+        if !collectingEnergy {
+            prevEnergyByPid.removeAll()
+            trackedAppsMeta.removeAll()
         }
     }
 
     func start() {
         queue.async { [weak self] in
             guard let self = self else { return }
-            _ = self.sampleRawCandidates()
+            self.windowStart = ProcessInfo.processInfo.systemUptime
+            self.energy.load()
+            self.refreshPower()
+            self.energy.save()
+            let initial = self.sampleRawCandidates()
+            if !initial.isEmpty {
+                // A single reading provides names and RAM, but no CPU delta yet.
+                self.cacheSnapshot(self.sampleSnapshot(initial, elapsed: 1))
+            }
             self.scheduleBackgroundTimer()
         }
     }
@@ -162,8 +159,11 @@ final class ProcessMonitor {
             self.isMenuOpen = true
             self.stopBackgroundTimer()
 
-            self.publishSample()
-            self.startForegroundTimer()
+            self.refreshPower()
+            self.windowStart = ProcessInfo.processInfo.systemUptime
+            self.firstLiveUpdateAt = self.windowStart + 1
+            _ = self.sampleRawCandidates()
+            if Preferences.shared.liveProcessSampling { self.startForegroundTimer() }
         }
     }
 
@@ -172,19 +172,18 @@ final class ProcessMonitor {
             guard let self = self else { return }
             self.isMenuOpen = false
             self.stopForegroundTimer()
+            self.windowStart = ProcessInfo.processInfo.systemUptime
+            _ = self.sampleRawCandidates()
             self.scheduleBackgroundTimer()
         }
     }
 
     func stop() {
-        queue.async { [weak self] in
-            guard let self = self else { return }
-            self.isMenuOpen = false
-            self.stopForegroundTimer()
-            self.stopBackgroundTimer()
-            self.prevCpuSamples.removeAll(keepingCapacity: true)
-            self.prevEnergyByPid.removeAll(keepingCapacity: true)
-            self.savePersistedState()
+        queue.sync {
+            isMenuOpen = false
+            stopForegroundTimer()
+            stopBackgroundTimer()
+            energy.save()
         }
     }
 
@@ -194,7 +193,8 @@ final class ProcessMonitor {
         let interval = DispatchTimeInterval.milliseconds(100)
         timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(10))
         timer.setEventHandler { [weak self] in
-            self?.publishSample()
+            guard let self, self.isMenuOpen else { return }
+            self.collectProcesses()
         }
         self.timer = timer
         timer.resume()
@@ -203,6 +203,9 @@ final class ProcessMonitor {
     private func stopForegroundTimer() {
         timer?.cancel()
         timer = nil
+        cpuSeconds.removeAll(keepingCapacity: true)
+        lastContributor.removeAll(keepingCapacity: true)
+        previousOrder.removeAll()
     }
 
     private func scheduleBackgroundTimer() {
@@ -212,7 +215,10 @@ final class ProcessMonitor {
         timer.schedule(deadline: .now() + .seconds(15), repeating: .seconds(15), leeway: .milliseconds(1000))
         timer.setEventHandler { [weak self] in
             guard let self = self, !self.isMenuOpen else { return }
-            _ = self.sampleRawCandidates()
+            self.refreshPower()
+            if let snapshot = self.finishWindow() {
+                self.cacheSnapshot(snapshot)
+            }
         }
         self.backgroundTimer = timer
         timer.resume()
@@ -223,21 +229,52 @@ final class ProcessMonitor {
         backgroundTimer = nil
     }
 
-    private func publishSample() {
-        let snapshot = sampleSnapshot()
-        DispatchQueue.main.async { [weak self] in
-            self?.onUpdate?(snapshot)
+    @discardableResult
+    private func collectProcesses() -> [RawCandidate] {
+        let candidates = sampleRawCandidates()
+        for candidate in candidates where candidate.cpuSeconds > 0 {
+            let key = candidate.meta.mainKey
+            cpuSeconds[key, default: 0] += candidate.cpuSeconds
+            lastContributor[key] = candidate
         }
+        return candidates
+    }
+
+    private func cacheSnapshot(_ snapshot: TopProcessesSnapshot) {
+        DispatchQueue.main.async { [weak self] in
+            self?.onBackgroundSnapshot?(snapshot)
+        }
+    }
+
+    // Called only from SystemMonitor's background queue, never the main thread.
+    func snapshotForSystemTick() -> TopProcessesSnapshot? {
+        queue.sync {
+            guard isMenuOpen else { return nil }
+            refreshPower()
+            return finishWindow()
+        }
+    }
+
+    private func finishWindow() -> TopProcessesSnapshot? {
+        let end = ProcessInfo.processInfo.systemUptime
+        let candidates = collectProcesses()
+        let elapsed = end - windowStart
+        defer {
+            windowStart = end
+            cpuSeconds.removeAll(keepingCapacity: true)
+            lastContributor.removeAll(keepingCapacity: true)
+        }
+        // Discard the partial opening interval to align the next one with the graph.
+        guard !isMenuOpen || end >= firstLiveUpdateAt,
+              elapsed > 0, !candidates.isEmpty else { return nil }
+        return sampleSnapshot(candidates, elapsed: elapsed)
     }
 
     private struct RawCandidate {
         let pid: pid_t
         let meta: ResolvedMeta
-        let normalizedCpuPercent: Double
+        let cpuSeconds: Double
         let memoryBytes: UInt64
-        let powerWatts: Double
-        let energyScore: Double
-        let hasEnergyNj: Bool
     }
 
     private func sampleRawCandidates() -> [RawCandidate] {
@@ -248,7 +285,6 @@ final class ProcessMonitor {
         let count = min(Int(bytes) / MemoryLayout<pid_t>.size, pids.count)
         let now = Date.timeIntervalSinceReferenceDate
 
-        updateBatteryDrain(now: now)
         refreshAssociatedApps(now: now)
         let processApps = runningAppPaths()
         let coalitionApps = appsByCoalition(processApps)
@@ -260,173 +296,94 @@ final class ProcessMonitor {
 
         for i in 0..<count {
             let pid = pids[i]
-            if pid <= 0 || pid == ownPid { continue }
+            if pid <= 0 { continue }
             activePids.insert(pid)
 
+            var rusage = rusage_info_v6()
+            let hasUsage = withUnsafeMutablePointer(to: &rusage) {
+                let ptr = UnsafeMutableRawPointer($0).assumingMemoryBound(to: rusage_info_t?.self)
+                // V0 is the common prefix and includes footprint and wakeups.
+                return proc_pid_rusage(pid, RUSAGE_INFO_V6, ptr) == 0 ||
+                    (errno == EINVAL && proc_pid_rusage(pid, RUSAGE_INFO_V0, ptr) == 0)
+            }
             var taskInfo = proc_taskallinfo()
             let size = Int32(MemoryLayout<proc_taskallinfo>.size)
-            guard proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &taskInfo, size) > 0 else {
-                // Some processes expose energy without task information.
-                var ru = rusage_info_v6()
-                let res = proc_pid_rusage(pid, RUSAGE_INFO_V6, withUnsafeMutablePointer(to: &ru) {
-                    UnsafeMutableRawPointer($0).assumingMemoryBound(to: rusage_info_t?.self)
-                })
-                if res == 0 && ru.ri_energy_nj > 0 {
-                    if let prev = prevEnergyByPid[pid], ru.ri_energy_nj >= prev {
-                        let meta = resolveMeta(for: pid, appPaths: processApps, coalitionApps: coalitionApps)
-                        let key = meta.mainKey
-                        trackedAppsMeta[key] = TrackedAppMeta(name: meta.displayName, appPath: meta.appPath, primaryPid: pid)
-                        addEnergy(Double(ru.ri_energy_nj - prev) / 1_000_000_000.0, key: key, now: now)
-                    }
-                    prevEnergyByPid[pid] = ru.ri_energy_nj
-                }
-                continue
-            }
+            let hasTask = proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &taskInfo, size) == size
+            guard hasTask || (collectingEnergy && hasUsage) else { continue }
 
-            let totalTicks = taskInfo.ptinfo.pti_total_user + taskInfo.ptinfo.pti_total_system
+            let totalTicks = hasTask
+                ? taskInfo.ptinfo.pti_total_user + taskInfo.ptinfo.pti_total_system
+                : rusage.ri_user_time + rusage.ri_system_time
 
-            // 1. CPU calculation: only accept deltas under 2.5s to avoid stale burst artifacts
-            var rawCpuPercent = 0.0
-            if let prev = prevCpuSamples[pid] {
-                let wallNs = (now - prev.time) * 1_000_000_000.0
-                if wallNs > 0 && wallNs < 2_500_000_000.0 && totalTicks >= prev.totalTicks {
-                    let deltaTicks = totalTicks - prev.totalTicks
-                    let deltaNs = Double(deltaTicks) * Double(timebase.numer) / Double(max(1, timebase.denom))
-                    rawCpuPercent = (deltaNs / wallNs) * 100.0
-                }
+            // Sum CPU time, not instantaneous rates, so uneven samples have the right weight.
+            var seconds = 0.0
+            if let prev = prevCpuSamples[pid], totalTicks >= prev.totalTicks,
+               now - prev.time < 30 {
+                seconds = Double(totalTicks - prev.totalTicks) * Double(timebase.numer)
+                    / Double(timebase.denom) / 1_000_000_000
             }
             prevCpuSamples[pid] = (totalTicks, now)
 
-            let normalizedCpuPercent = min(100.0, max(0.0, rawCpuPercent / logicalCores))
-
-            // 2. Memory: Physical footprint via rusage_info_v6
-            var rusage = rusage_info_v6()
-            let rusageRes = proc_pid_rusage(pid, RUSAGE_INFO_V6, withUnsafeMutablePointer(to: &rusage) {
-                UnsafeMutableRawPointer($0).assumingMemoryBound(to: rusage_info_t?.self)
-            })
-
             let memoryBytes: UInt64
-            if rusageRes == 0 && rusage.ri_phys_footprint > 0 {
+            if hasUsage && rusage.ri_phys_footprint > 0 {
                 memoryBytes = rusage.ri_phys_footprint
             } else {
                 memoryBytes = taskInfo.ptinfo.pti_resident_size
             }
 
-            // 3. Energy: Track per-app deltas in time buckets
-            var hasEnergyNj = false
-            var deltaJoules = 0.0
-
             let meta = resolveMeta(for: pid, parent: pid_t(taskInfo.pbsd.pbi_ppid),
                                    appPaths: processApps, coalitionApps: coalitionApps)
-            trackedAppsMeta[meta.mainKey] = TrackedAppMeta(name: meta.displayName, appPath: meta.appPath, primaryPid: pid)
-
-            if rusageRes == 0 && rusage.ri_energy_nj > 0 {
-                hasEnergyNj = true
-                let currentEnergy = rusage.ri_energy_nj
-                if let prev = prevEnergyByPid[pid] {
-                    if currentEnergy >= prev {
-                        deltaJoules = Double(currentEnergy - prev) / 1_000_000_000.0
-                    }
-                }
-                prevEnergyByPid[pid] = currentEnergy
-            } else {
-                // Intel fallback: estimate proportional energy from CPU ticks and wakeups
-                let wakeups = Double(rusage.ri_pkg_idle_wkups + rusage.ri_interrupt_wkups)
-                if let prev = prevCpuSamples[pid], totalTicks >= prev.totalTicks {
-                    let deltaTicks = totalTicks - prev.totalTicks
-                    let deltaNs = Double(deltaTicks) * Double(timebase.numer) / Double(max(1, timebase.denom))
-                    deltaJoules = (deltaNs / 1_000_000_000.0) * 15.0 + (wakeups * 0.001)
+            if collectingEnergy {
+                let counters = EnergyCounters(nanojoules: hasUsage ? rusage.ri_energy_nj : 0,
+                    wakeups: hasUsage ? rusage.ri_pkg_idle_wkups &+ rusage.ri_interrupt_wkups : nil)
+                let previous = prevEnergyByPid.updateValue(counters, forKey: pid)
+                let joules = counters.joules(since: previous, cpuSeconds: seconds)
+                if joules > 0 {
+                    trackedAppsMeta[meta.mainKey] = TrackedAppMeta(name: meta.displayName, appPath: meta.appPath, primaryPid: pid)
+                    energy.add(joules, for: meta.mainKey)
                 }
             }
-
-            if deltaJoules > 0.0 {
-                addEnergy(deltaJoules, key: meta.mainKey, now: now)
-            }
+            guard hasTask else { continue }
 
             candidates.append(RawCandidate(
                 pid: pid,
                 meta: meta,
-                normalizedCpuPercent: normalizedCpuPercent,
-                memoryBytes: memoryBytes,
-                powerWatts: 0.0,
-                energyScore: deltaJoules,
-                hasEnergyNj: hasEnergyNj
+                cpuSeconds: seconds,
+                memoryBytes: memoryBytes
             ))
         }
 
         prevCpuSamples = prevCpuSamples.filter { activePids.contains($0.key) }
         prevEnergyByPid = prevEnergyByPid.filter { activePids.contains($0.key) }
 
-        let minuteIndex = Int64(now / 60.0)
-        let cutoffMinute = minuteIndex - 1440 // 24 hours retention
-        energyBuckets.removeAll { $0.minuteIndex < cutoffMinute }
-
-        if minuteIndex != lastSavedMinute {
-            lastSavedMinute = minuteIndex
-            savePersistedState()
-        }
-
         return candidates
     }
 
-    private func currentBucket(now: TimeInterval) -> Int {
-        let minuteIndex = Int64(now / 60.0)
-        if let lastIdx = energyBuckets.indices.last, energyBuckets[lastIdx].minuteIndex == minuteIndex {
-            return lastIdx
-        }
-        energyBuckets.append(MinuteBucket(minuteIndex: minuteIndex, joulesByApp: [:]))
-        return energyBuckets.count - 1
-    }
-
-    private func addEnergy(_ joules: Double, key: String, now: TimeInterval) {
-        guard joules > 0 else { return }
-        let idx = currentBucket(now: now)
-        energyBuckets[idx].joulesByApp[key, default: 0.0] += joules
-    }
-
-    private var batteryRefLevel: Double?
-
-    /// Battery level in percent (fractional, from raw capacity) and whether external power is connected.
-    private func readBatteryLevel() -> (level: Double, external: Bool)? {
+    private func rawBatteryLevel() -> Double? {
         let entry = IOServiceGetMatchingService(mach_port_t(0), IOServiceMatching("AppleSmartBattery"))
         guard entry != 0 else { return nil }
         defer { IOObjectRelease(entry) }
         var props: Unmanaged<CFMutableDictionary>?
         guard IORegistryEntryCreateCFProperties(entry, &props, kCFAllocatorDefault, 0) == kIOReturnSuccess,
               let dict = props?.takeRetainedValue() as? [String: Any] else { return nil }
-        let external = (dict["ExternalConnected"] as? Bool) ?? false
-        if let cur = dict["AppleRawCurrentCapacity"] as? Double,
-           let max = dict["AppleRawMaxCapacity"] as? Double, max > 0 {
-            return (cur / max * 100.0, external)
-        }
-        if let cur = dict["CurrentCapacity"] as? Double { return (cur, external) }
-        return nil
+        guard let current = dict["AppleRawCurrentCapacity"] as? Double,
+              let maximum = dict["AppleRawMaxCapacity"] as? Double,
+              maximum > 0, (0...maximum).contains(current) else { return nil }
+        return current / maximum * 100
     }
 
-    /// Accumulates real battery discharge (in %) into the current minute bucket.
-    private func updateBatteryDrain(now: TimeInterval) {
-        guard let (level, external) = readBatteryLevel() else { return }
-        let nowMinute = Int64(now / 60.0)
-        if let was = lastExternal {
-            if was && !external { sessionStartMinute = nowMinute }
-        } else if !external && sessionStartMinute == nil {
-            sessionStartMinute = nowMinute
-        }
-        lastExternal = external
-        guard let ref = batteryRefLevel else { batteryRefLevel = level; return }
-        if external {
-            batteryRefLevel = level
-        } else if ref - level >= 0.2 {
-            let idx = currentBucket(now: now)
-            energyBuckets[idx].batteryDrainPercent += ref - level
-            batteryRefLevel = level
-        } else if level > ref + 0.2 {
-            batteryRefLevel = level
-        }
+    static func cpuOrder(_ tenths: [String: Int], previous: [String]) -> [String] {
+        // Only break ties with the previous rank when the displayed percentages match.
+        let ranks = Dictionary(uniqueKeysWithValues: previous.enumerated().map { ($1, $0) })
+        return tenths.sorted { lhs, rhs in
+            if lhs.value != rhs.value { return lhs.value > rhs.value }
+            let left = ranks[lhs.key] ?? Int.max
+            let right = ranks[rhs.key] ?? Int.max
+            return left == right ? lhs.key < rhs.key : left < right
+        }.prefix(topProcessLimit).map { $0.key }
     }
 
-    private func sampleSnapshot() -> TopProcessesSnapshot {
-        let candidates = sampleRawCandidates()
+    private func sampleSnapshot(_ candidates: [RawCandidate], elapsed: TimeInterval) -> TopProcessesSnapshot {
         guard !candidates.isEmpty else { return .empty }
 
         struct AggregatedProcess {
@@ -434,12 +391,9 @@ final class ProcessMonitor {
             var name: String
             var appPath: String?
             var helperCount: Int
-            var maxCandidateCpu: Double
+            var maxCandidateSeconds: Double
             var normalizedCpuPercent: Double
             var memoryBytes: UInt64
-            var powerWatts: Double
-            var energyScore: Double
-            var hasEnergyNj: Bool
         }
 
         var aggregated: [String: AggregatedProcess] = [:]
@@ -449,14 +403,11 @@ final class ProcessMonitor {
             let meta = candidate.meta
             if var existing = aggregated[meta.mainKey] {
                 existing.helperCount += 1
-                if candidate.normalizedCpuPercent > existing.maxCandidateCpu {
-                    existing.maxCandidateCpu = candidate.normalizedCpuPercent
+                if candidate.cpuSeconds > existing.maxCandidateSeconds {
+                    existing.maxCandidateSeconds = candidate.cpuSeconds
                     existing.primaryPid = candidate.pid
                 }
-                existing.normalizedCpuPercent += candidate.normalizedCpuPercent
                 existing.memoryBytes += candidate.memoryBytes
-                existing.powerWatts += candidate.powerWatts
-                existing.energyScore += candidate.energyScore
                 aggregated[meta.mainKey] = existing
             } else {
                 aggregated[meta.mainKey] = AggregatedProcess(
@@ -464,47 +415,50 @@ final class ProcessMonitor {
                     name: meta.displayName,
                     appPath: meta.appPath,
                     helperCount: 1,
-                    maxCandidateCpu: candidate.normalizedCpuPercent,
-                    normalizedCpuPercent: candidate.normalizedCpuPercent,
-                    memoryBytes: candidate.memoryBytes,
-                    powerWatts: candidate.powerWatts,
-                    energyScore: candidate.energyScore,
-                    hasEnergyNj: candidate.hasEnergyNj
+                    maxCandidateSeconds: candidate.cpuSeconds,
+                    normalizedCpuPercent: (cpuSeconds[meta.mainKey] ?? 0) * 100 / (elapsed * logicalCores),
+                    memoryBytes: candidate.memoryBytes
                 )
             }
         }
 
         let allAggregated = Array(aggregated.values)
 
-        // Top 10 CPU
-        let topCpu = allAggregated
-            .sorted { $0.normalizedCpuPercent > $1.normalizedCpuPercent }
-            .prefix(Self.topProcessLimit)
-            .map { item -> ProcessDisplayItem in
-                let fraction = min(1.0, max(0.01, item.normalizedCpuPercent / 100.0))
-                let text = String(format: "%.1f%%", item.normalizedCpuPercent)
-                let name: String
-                if item.appPath == "system:macos" || item.name == "macOS System" {
-                    name = "macOS System"
-                } else if item.helperCount > 1 {
-                    name = "\(item.name) (\(item.helperCount))"
-                } else {
-                    name = item.name
-                }
-                let icon = self.cachedIcon(for: item.appPath)
-                return ProcessDisplayItem(
-                    pid: item.primaryPid,
-                    name: name,
-                    icon: icon,
-                    helperCount: item.helperCount,
-                    fraction: fraction,
-                    formattedValue: text,
-                    normalizedCpuPercent: item.normalizedCpuPercent,
-                    memoryBytes: item.memoryBytes,
-                    energyScore: item.energyScore,
-                    isWatts: item.hasEnergyNj
-                )
+        // Retain exited groups for this CPU interval only. RAM remains a live snapshot.
+        var cpuGroups = aggregated
+        for (key, candidate) in lastContributor where cpuGroups[key] == nil {
+            cpuGroups[key] = AggregatedProcess(
+                primaryPid: candidate.pid, name: candidate.meta.displayName, appPath: candidate.meta.appPath,
+                helperCount: 1, maxCandidateSeconds: candidate.cpuSeconds,
+                normalizedCpuPercent: (cpuSeconds[key] ?? 0) * 100 / (elapsed * logicalCores),
+                memoryBytes: 0)
+        }
+        let tenths = cpuGroups.mapValues { Int(($0.normalizedCpuPercent * 10).rounded()) }
+        previousOrder = Self.cpuOrder(tenths, previous: previousOrder)
+        let topCpu = previousOrder.compactMap { key -> ProcessDisplayItem? in
+            guard let item = cpuGroups[key], let value = tenths[key] else { return nil }
+            let fraction = min(1.0, max(0.01, item.normalizedCpuPercent / 100.0))
+            let text = "\(value / 10).\(value % 10)%"
+            let name: String
+            if item.appPath == "system:macos" || item.name == "macOS System" {
+                name = "macOS System"
+            } else if item.helperCount > 1 {
+                name = "\(item.name) (\(item.helperCount))"
+            } else {
+                name = item.name
             }
+            let icon = self.cachedIcon(for: item.appPath)
+            return ProcessDisplayItem(
+                pid: item.primaryPid,
+                name: name,
+                icon: icon,
+                helperCount: item.helperCount,
+                fraction: fraction,
+                formattedValue: text,
+                normalizedCpuPercent: item.normalizedCpuPercent,
+                memoryBytes: item.memoryBytes
+            )
+        }
 
         // Top 10 RAM
         let topRam = allAggregated
@@ -537,57 +491,28 @@ final class ProcessMonitor {
                     fraction: fraction,
                     formattedValue: text,
                     normalizedCpuPercent: item.normalizedCpuPercent,
-                    memoryBytes: item.memoryBytes,
-                    energyScore: item.energyScore,
-                    isWatts: item.hasEnergyNj
+                    memoryBytes: item.memoryBytes
                 )
             }
 
-        // Top 10 Energy: accumulated share (% of total energy) over the selected window (30m ... 10h)
-        let windowSeconds = Preferences.shared.energyAveragingWindow
-        let windowMinutes = max(1, Int64(ceil(Double(windowSeconds) / 60.0)))
-        let currentMinute = Int64(Date.timeIntervalSinceReferenceDate / 60.0)
-        let sinceUnplug = Preferences.shared.energySinceUnplug
-        let startMinute: Int64
-        if sinceUnplug, let session = sessionStartMinute {
-            startMinute = session
-        } else {
-            startMinute = currentMinute - windowMinutes
+        let session = energy.session
+        guard collectingEnergy, let start = session.startedAt else {
+            return TopProcessesSnapshot(cpu: topCpu, memory: topRam, energy: [])
         }
-        let effectiveWindowMinutes = max(1, currentMinute - startMinute)
-
-        var appJoulesMap: [String: Double] = [:]
-        var totalWindowJoules: Double = 0.0
-        var windowDrainPercent: Double = 0.0
-        var firstMinuteInWindow: Int64 = currentMinute
-
-        for bucket in energyBuckets where bucket.minuteIndex >= startMinute {
-            firstMinuteInWindow = min(firstMinuteInWindow, bucket.minuteIndex)
-            windowDrainPercent += bucket.batteryDrainPercent
-            for (appKey, joules) in bucket.joulesByApp {
-                let displayKey = historicalGroup(for: appKey)?.mainKey ?? appKey
-                appJoulesMap[displayKey, default: 0.0] += joules
-                totalWindowJoules += joules
-            }
-        }
-
-        let sortedEnergyApps = appJoulesMap.sorted { $0.value > $1.value }
+        let minutes = max(0, (Date.timeIntervalSinceReferenceDate - start) / 60)
+        let observedHours = max(5, minutes) / 60
+        let totalWindowJoules = session.joulesByApp.values.reduce(0, +)
+        let sortedEnergyApps = session.joulesByApp.sorted { $0.value > $1.value }
         let topEnergy: [ProcessDisplayItem]
-
-        let batteryJoulesPerPercent = self.batteryJoulesPerPercent
-        if !sortedEnergyApps.isEmpty && totalWindowJoules > 0.0001 {
-            // Measured per-process energy covers only a fraction of real consumption (CPU side),
-            // so scale it to the actual battery discharge observed in the window.
-            // Without observed discharge (e.g. on AC) fall back to the raw joule estimate.
-            // Effective observed duration (the app may have run for less than the window), at least 5 min
-            let observedHours = Double(max(5, min(effectiveWindowMinutes, currentMinute - firstMinuteInWindow + 1))) / 60.0
-            let scale = windowDrainPercent > 0 ? windowDrainPercent / totalWindowJoules : 1.0 / batteryJoulesPerPercent
+        if totalWindowJoules > 0 {
             topEnergy = sortedEnergyApps.prefix(Self.topProcessLimit).map { (appKey, joules) in
-                let batteryPoints = joules * scale
-                // Gauge = share of total battery drain in the window (not relative to the leader)
-                let fraction = min(1.0, max(0.02, joules / max(0.0001, totalWindowJoules)))
+                let share = joules / totalWindowJoules
+                let batteryPoints = session.drain(forShare: share)
+                let fraction = min(1.0, max(0.02, share))
                 let text: String
-                if batteryPoints >= 10.0 {
+                if batteryPoints == 0 {
+                    text = "0%"
+                } else if batteryPoints >= 10.0 {
                     text = String(format: "%.0f%%", batteryPoints)
                 } else if batteryPoints >= 0.1 {
                     text = String(format: "%.1f%%", batteryPoints)
@@ -625,8 +550,6 @@ final class ProcessMonitor {
                     formattedValue: text,
                     normalizedCpuPercent: liveItem?.normalizedCpuPercent ?? 0.0,
                     memoryBytes: liveItem?.memoryBytes ?? 0,
-                    energyScore: joules,
-                    isWatts: false,
                     energyRatePerHour: batteryPoints / observedHours
                 )
             }
@@ -645,22 +568,13 @@ final class ProcessMonitor {
                         fraction: 0.02,
                         formattedValue: "0%",
                         normalizedCpuPercent: item.normalizedCpuPercent,
-                        memoryBytes: item.memoryBytes,
-                        energyScore: 0.0,
-                        isWatts: false
+                        memoryBytes: item.memoryBytes
                     )
                 }
         }
 
-        var result = TopProcessesSnapshot(
-            cpu: Array(topCpu),
-            memory: Array(topRam),
-            energy: Array(topEnergy)
-        )
-        if sinceUnplug, sessionStartMinute != nil {
-            result.energySinceUnplugMinutes = Int(effectiveWindowMinutes)
-        }
-        return result
+        return TopProcessesSnapshot(cpu: topCpu, memory: topRam, energy: topEnergy,
+                                    energySinceUnplugMinutes: Int(minutes))
     }
 
     private func executablePath(for pid: pid_t) -> String? {
@@ -795,7 +709,6 @@ final class ProcessMonitor {
     private func historicalGroup(for key: String) -> ResolvedMeta? {
         if key == ResolvedMeta.simulator.mainKey || isSimulatorPath(key) { return .simulator }
         if key == ResolvedMeta.system.mainKey || isSystemServicePath(key) { return .system }
-        if key == ResolvedMeta.unattributed.mainKey || key == "/private/var/run/com.app" { return .unattributed }
         return nil
     }
 
@@ -851,32 +764,6 @@ final class ProcessMonitor {
         guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &information) == errSecSuccess,
               let info = information as? [String: Any] else { return nil }
         return info[kSecCodeInfoTeamIdentifier as String] as? String
-    }
-
-    private lazy var batteryJoulesPerPercent: Double = {
-        detectBatteryJoulesPerPercent()
-    }()
-
-    private func detectBatteryJoulesPerPercent() -> Double {
-        let entry = IOServiceGetMatchingService(mach_port_t(0), IOServiceMatching("AppleSmartBattery"))
-        guard entry != 0 else { return 1878.0 }
-        defer { IOObjectRelease(entry) }
-
-        var props: Unmanaged<CFMutableDictionary>?
-        guard IORegistryEntryCreateCFProperties(entry, &props, kCFAllocatorDefault, 0) == kIOReturnSuccess,
-              let dict = props?.takeRetainedValue() as? [String: Any] else {
-            return 1878.0
-        }
-
-        let voltage = (dict["Voltage"] as? Double) ?? 11500.0
-        let batteryData = dict["BatteryData"] as? [String: Any]
-        let rawMaxCap = (batteryData?["AppleRawMaxCapacity"] as? Double) ?? (dict["AppleRawMaxCapacity"] as? Double) ?? 4500.0
-
-        let totalJoules = (rawMaxCap * voltage / 1_000_000.0) * 3600.0
-        if totalJoules > 30_000 {
-            return totalJoules / 100.0
-        }
-        return 1878.0
     }
 
     private func findRootAppBundle(in path: String) -> String? {

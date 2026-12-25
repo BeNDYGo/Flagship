@@ -4,6 +4,12 @@ import Darwin
 /// State and callbacks are serialized on main. Every batch has an identity,
 /// so superseded network responses can never overwrite a newer flag.
 final class IPFlagFetcher {
+    private static let userAgent: String = {
+        guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
+            return "Flagship"
+        }
+        return "Flagship/\(version)"
+    }()
     static let unknownFlag = "🏳️"
     var onUpdate: ((String, String) -> Void)?
     private var lastConfirmedIP: String?
@@ -119,7 +125,7 @@ final class IPFlagFetcher {
             var request = URLRequest(url: URL(string: provider.url)!)
             request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
             request.setValue("no-cache, no-store", forHTTPHeaderField: "Cache-Control")
-            request.setValue("Flagship/1.2", forHTTPHeaderField: "User-Agent")
+            request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
             let task = session.dataTask(with: request) { [weak self] data, response, error in
                 DispatchQueue.main.async {
                     guard let self = self, self.generation == generation, self.batch == batch else { return }
@@ -169,7 +175,7 @@ final class IPFlagFetcher {
         for provider in Self.providers {
             var request = URLRequest(url: URL(string: provider.url)!)
             request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-            request.setValue("Flagship/1.2", forHTTPHeaderField: "User-Agent")
+            request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
             session.dataTask(with: request) { data, response, error in
                 var resultText = "Unavailable"
                 if error == nil, let http = response as? HTTPURLResponse,

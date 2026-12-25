@@ -3,7 +3,7 @@
   <h1>Flagship</h1>
 
   <p>
-    <a href="https://github.com/BeNDYGo/Flagship/releases"><img src="https://img.shields.io/badge/version-1.4.0-007AFF?style=flat-square" alt="Version"></a>
+    <a href="https://github.com/BeNDYGo/Flagship/releases"><img src="https://img.shields.io/badge/version-1.5.0-007AFF?style=flat-square" alt="Version"></a>
     <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/macOS-13.0%2B-black?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+"></a>
     <img src="https://img.shields.io/badge/arch-Universal%20(arm64%20|%20x86__64)-2ea44f?style=flat-square" alt="Universal Binary">
     <a href="https://swift.org"><img src="https://img.shields.io/badge/Swift-Native-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift"></a>
@@ -38,7 +38,8 @@
 </table>
 
 <div align="center">
-  <img src="Screenshot3.png" width="450" alt="Настройки Flagship" />
+  <img src="Screenshot3.png" width="450" alt="Flagship 1.4.0 settings" /><br>
+  <sub>Settings in 1.4.0. In 1.5.0, Top Processes includes Live Activity and no longer has an Energy Window picker.</sub>
 </div>
 
 
@@ -47,12 +48,12 @@
 - **Compact menu bar indicator**: Two-line display showing current upload and download speeds, country flag / external IP, CPU load, used RAM (with optional Swap inclusion), and temperature.
 - **Pop-up metrics dashboard**: 5-minute historical sparkline graphs for each metric (CPU, RAM, temperature, and combined network graph), plus a live battery indicator in the header with a circular charge ring (`Off` / `Percent` / `Ring & %`), charging/adapter state distinction, color-coded normal / Low Power Mode / low-battery states, and optional **macOS estimates for time to empty or time to full charge**.
 - **Collapsible Live Activity tiles**: One-click collapsible graph section to instantly switch into a compact process monitor view.
-- **Top processes and battery drain tracking**: Scrollable top-10 process list (with configurable visible row count from 3 to 10 and smooth edge fade) across CPU, RAM, and Energy tabs. The **RAM** tab supports an optional live **Swap** indicator right in the `TOP PROCESSES · SWAP ...` header. The **Energy** tab with **Since Unplug** mode calculates battery discharge percentage per app since disconnection from power (with unified `TOP PROCESSES · XH YM` window header), grouping background macOS system daemons.
-- **Country flag and external IP lookup**: Automatic geolocation detection with country flag display, reacting instantly to network and VPN changes.
-- **Dynamic load coloring**: Configurable color-coded metrics based on load level and macOS Memory Pressure (green, yellow/orange, red), supporting both light and dark macOS appearance modes.
-- **Redesigned Settings window**: Native single-column macOS grouped Settings window organized into **Menu Bar**, **Battery & Live Activity**, **Top Processes**, **Network & IP**, **Country Lookup Services**, and **General**. Includes visual preview cards for the Battery Indicator, granular toggles for every metric, configurable visible process count, interface pinning, CPU Temp Smoothing, thermal burst highlighting, and live latency checks for Geo-IP providers.
-- **Update notifications**: Checks for new releases automatically (hourly and after waking from sleep) and displays an outlined `↓ Update App` pill button in the dashboard header and the top card of the Settings window when a newer version is available.
-- **Minimal resource footprint**: Native Swift/AppKit application querying SMC sensors and Mach kernel statistics directly without external dependencies.
+- **Top Processes** ranks up to 10 apps by CPU, RAM and battery use. Choose 3–10 visible rows and optionally show Swap in the RAM header. On Macs with a built-in battery, **Energy** shows estimated battery use since unplugging. When power is connected, the tab shows time to full charge or adapter status.
+- **Country flag and external IP.** Flagship checks your public IP at startup, once a minute and after network or VPN changes.
+- **Metric colors.** The menu bar can highlight CPU load, temperature and macOS memory pressure. The dashboard and Settings use a dark appearance.
+- **Settings.** Choose visible metrics, adjust temperature smoothing, select a network interface and compare the IP and country returned by each lookup service.
+- **Update notifications.** Flagship checks at startup, hourly and after wake. When an update is available, **Update App** appears in the dashboard and Settings.
+- **Native monitoring.** Flagship reads SMC sensors and Mach statistics directly using Swift and system frameworks.
 
 ---
 
@@ -60,7 +61,7 @@
 
 ### Requirements
 - macOS 13.0 (Ventura) or later.
-- Universal binary for Apple Silicon (M1/M2/M3/M4) and Intel (x86_64).
+- Universal binary for Apple Silicon (arm64) and Intel (x86_64).
 
 ### Downloading Pre-built App
 1. Download `Flagship.dmg` (or `Flagship.zip`) from the [Releases](https://github.com/BeNDYGo/Flagship/releases) page.
@@ -110,18 +111,18 @@ To build the application yourself, you will need Xcode Command Line Tools.
 ## Technical Details and Architecture
 
 1. **Menu bar typography and layout**: Uses a fixed 9.5 pt regular font (`monospacedDigitSystemFont`) to avoid indicator jitter when digits change. Automatic narrowing is disabled — reserved width remains consistent even when numbers drop to single digits or zeros. Remaining metrics are automatically centered when others are hidden.
-2. **Color thresholds (Color System Metrics)**: When enabled, colors are assigned as follows: CPU is green up to 50%, orange from 50%, red from 80%; RAM follows native macOS Memory Pressure levels (`normal` → green, `warning` → yellow, `critical` → red); CPU temperature is green up to 70°C, orange from 70°C, red from 90°C. The dashboard header battery percentage is green normally, yellow in macOS Low Power Mode, and red when on battery at ≤ 20% or during a system low-battery warning. Palette is dynamically adjusted for contrast across light and dark themes. Network speeds always maintain the system monochrome menu bar color.
-3. **Background resource sampling**: All polling runs once per second on a dedicated serial background queue `flagship.system` (`qos: .utility`), never blocking the main UI thread.
-4. **RAM and Swap measurement formula**: Used memory is calculated as `active + wired + compressed` from `host_statistics64` (1 GB = 1024³ bytes). Active swapfile usage is read via `sysctl` (`vm.swapusage`) for both *Add Swap to Menu Bar Memory* and the optional *Show Swap in RAM Processes* header indicator.
+2. **Color System Metrics.** CPU changes from green to orange at 50% and red at 80%. Temperature thresholds are 70 °C and 90 °C. RAM follows macOS memory pressure. The battery indicator is yellow in Low Power Mode, otherwise red at 20% or below or on a system warning, and green in normal use.
+3. **Sampling frequency.** System metrics and the open process table refresh once per second. Enable **Live Activity** under **Settings → Top Processes → Visible Processes** to sample every 100 ms and catch more short-lived tasks. This uses more CPU and is off by default. With the menu closed, Flagship samples processes every 15 seconds.
+4. **RAM and Swap.** Flagship sums internal, wired and compressed page counts from `host_statistics64` and multiplies by the page size. It reads used Swap via `vm.swapusage`. **Add Swap to Menu Bar Memory** includes Swap in the menu bar total by default. **Show Swap in RAM Processes** controls the separate Swap value in the RAM tab header.
 5. **CPU temperature sampling and smoothing**: Read directly through IOKit from the `AppleSMC` driver. Features a moving average filter (CPU Temp Smoothing up to 30 seconds) to mitigate short thermal spikes, alongside a Highlight Thermal Bursts indicator.
 6. **Battery ring and time estimation**: The header indicator supports three modes (`Off`, `Percent`, `Ring & %`) and distinguishes active charging from holding on AC power. Flagship uses only the macOS estimates for time to empty (`kIOPSTimeToEmptyKey`) and time to full charge (`kIOPSTimeToFullChargeKey`). Missing or nonpositive estimates are hidden. Macs without a built-in battery show no battery indicator.
-7. **Process and Energy tracking**: Aggregates CPU load, physical RAM allocation, and power drain deltas using IOKit (`IOPMPowerSource`), displaying a scrollable top-10 list per category with edge fading. In *Since Unplug* mode, app energy consumption is tracked against total battery drain. Helper processes, including system WebKit and video services, are grouped with their responsible application using the dynamically loaded private macOS API `responsibility_get_pid_responsible_for_pid`. No additional user permission is required; if the API or application owner is unavailable, grouping falls back to bundle and executable paths. Remaining macOS system daemons are consolidated under the unified `macOS System` item. Previously recorded energy history retains its original attribution.
+7. **Process and energy tracking.** Flagship allocates observed battery drain using changes in per-process energy counters. When counters are unavailable, including on some Intel Macs, it estimates each app’s share from CPU time and changes in wakeup counts. Values may stay at zero until the first measurable drop in charge. Helper processes, including system WebKit and video services, are grouped with their responsible application using the dynamically loaded private macOS API `responsibility_get_pid_responsible_for_pid`. No additional user permission is required; if the API or application owner is unavailable, grouping falls back to bundle and executable paths. Remaining macOS system daemons are consolidated under the unified `macOS System` item.
 8. **Network accounting and VPN handling**: In Auto mode, the monitor tallies only physical adapters (`en*`, `pdp_ip*`). Virtual tunnel interfaces (`utun*`) are excluded from the total to prevent double-counting traffic already routed through the physical adapter. When an interface is locked manually to a specific `utun*`, only that tunnel's traffic is counted.
-9. **Speed measurement accuracy**: Speeds are calculated using the byte delta divided by actual elapsed astronomical time (`uptimeNanoseconds`), rather than assuming a precise 1.000-second timer interval. When a new interface appears, a baseline snapshot is taken first to prevent artificial speed spikes. If a locked interface disconnects, speed immediately drops to zero.
+9. **Speed measurement accuracy**: Speeds are calculated using the byte delta divided by elapsed time measured by the monotonic clock (`uptimeNanoseconds`), rather than assuming a precise 1.000-second timer interval. When a new interface appears, a baseline snapshot is taken first to prevent artificial speed spikes. If a locked interface disconnects, speed drops to zero on the next sample.
 10. **Network change detection**: Combines `SCDynamicStore` notifications (global IPv4/IPv6 routing shifts, service state, link changes), `NWPathMonitor`, 1-second address polling, and system wake events (`didWakeNotification`).
-11. **Geo-IP failover and rate limits**: On network change, an immediate lookup is fired, followed by verification retries after 1 and 3 seconds to catch delayed VPN routing. Five providers are supported (`ip-api.com`, `ipapi.co`, `api.country.is`, `ipinfo.io`, `ipwho.is`), with live latency checks in Settings and graceful HTTP 429 / `Retry-After` handling. A white flag 🏳️ is displayed while checking or when services are unreachable.
-12. **Data persistence and history**: The 5-minute historical graph data is stored strictly in volatile RAM and is reset upon app restart. Settings are saved under the isolated bundle domain `local.flagship.app` without conflicting with other tools.
-13. **Version and update checks**: `UpdateChecker` performs lightweight background checks once per hour and after macOS wake (`didWakeNotification`), comparing against the current app version. No files are downloaded automatically; when a newer release exists, an outlined `↓ Update App` button opens the GitHub Releases page.
+11. **Country lookup.** After 0.8 seconds without further network changes, Flagship queries enabled services in parallel and takes the first valid result. It retries up to twice if the lookup fails or the IP is unchanged, then checks again at three seconds. **Country Lookup Services** tests all five providers, including disabled ones, and shows each IP and country or availability. The providers are `ip-api.com` (HTTP), `ipapi.co`, `api.country.is`, `ipinfo.io` and `ipwho.is` (HTTPS).
+12. **Storage.** Five minutes of graphs stay in memory and clear on restart. Settings use `UserDefaults` in the `local.flagship.app` domain. Battery session totals persist in a local JSON file as described in the FAQ.
+13. **Updates.** At launch, hourly and after wake, Flagship retrieves version metadata. **Update App** opens GitHub Releases. Installation is manual.
 
 ---
 
@@ -143,7 +144,9 @@ Yes. In Auto mode, Flagship counts traffic on physical network interfaces and sk
 
 ### How can I see which apps drain my MacBook battery?
 
-Open the Flagship dashboard and select **Energy**. To estimate each app's share of the battery charge used since disconnecting from power, enable **Count Energy Since Unplug** under **Settings → Top Processes**.
+Open **Energy** in the Flagship menu. Tracking starts automatically when you unplug your Mac. Connecting power resets the session. Macs without a built-in battery hide both the Energy tab and the battery indicator.
+
+Flagship stores current session totals in `~/Library/Application Support/Flagship/energy-state.json`. It saves changes every five minutes, when power changes, before sleep and on normal quit. The first launch of 1.5.0 after upgrading from 1.4.0 clears the previous minute-by-minute history. If the JSON is corrupt, Flagship starts fresh.
 
 ### Does Flagship work on Apple Silicon and Intel Macs?
 

@@ -24,8 +24,7 @@ private final class SettingsStore: ObservableObject {
     @Published var showBatteryTimeEstimate: Bool { didSet { sync(\.showBatteryTimeEstimate, showBatteryTimeEstimate) } }
     @Published var lockedInterface: String? { didSet { sync(\.lockedInterface, lockedInterface) } }
     @Published var temperatureAveragingWindow: Int { didSet { sync(\.temperatureAveragingWindow, temperatureAveragingWindow) } }
-    @Published var energyAveragingWindow: Int { didSet { sync(\.energyAveragingWindow, energyAveragingWindow) } }
-    @Published var energySinceUnplug: Bool { didSet { sync(\.energySinceUnplug, energySinceUnplug) } }
+    @Published var liveProcessSampling: Bool { didSet { sync(\.liveProcessSampling, liveProcessSampling) } }
     @Published var enabledIPProviders: Set<String> { didSet { sync(\.enabledIPProviders, enabledIPProviders) } }
 
     @Published var launchAtLogin: Bool
@@ -57,8 +56,7 @@ private final class SettingsStore: ObservableObject {
         self.showBatteryTimeEstimate = p.showBatteryTimeEstimate
         self.lockedInterface = p.lockedInterface
         self.temperatureAveragingWindow = p.temperatureAveragingWindow
-        self.energyAveragingWindow = p.energyAveragingWindow
-        self.energySinceUnplug = p.energySinceUnplug
+        self.liveProcessSampling = p.liveProcessSampling
         self.enabledIPProviders = p.enabledIPProviders
         self.launchAtLogin = SMAppService.mainApp.status == .enabled
         self.updateAvailable = UpdateChecker.shared.updateAvailable
@@ -110,8 +108,7 @@ private final class SettingsStore: ObservableObject {
         if showBatteryTimeEstimate != p.showBatteryTimeEstimate { showBatteryTimeEstimate = p.showBatteryTimeEstimate }
         if lockedInterface != p.lockedInterface { lockedInterface = p.lockedInterface }
         if temperatureAveragingWindow != p.temperatureAveragingWindow { temperatureAveragingWindow = p.temperatureAveragingWindow }
-        if energyAveragingWindow != p.energyAveragingWindow { energyAveragingWindow = p.energyAveragingWindow }
-        if energySinceUnplug != p.energySinceUnplug { energySinceUnplug = p.energySinceUnplug }
+        if liveProcessSampling != p.liveProcessSampling { liveProcessSampling = p.liveProcessSampling }
         if enabledIPProviders != p.enabledIPProviders { enabledIPProviders = p.enabledIPProviders }
     }
 
@@ -361,7 +358,7 @@ private struct FlagshipSettingsFormView: View {
     let onOpenReleases: () -> Void
 
     private var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
     }
 
     var body: some View {
@@ -524,20 +521,33 @@ private struct FlagshipSettingsFormView: View {
 
                 // ── TOP PROCESSES ──
                 Section("Top Processes") {
-                    HStack {
-                        FormRowLabel(
-                            icon: "list.number",
-                            title: "Visible Processes",
-                            subtitle: "Number of process rows shown in the menu (3–10)"
-                        )
-                        Spacer()
-                        HStack(spacing: 6) {
-                            Text("\(store.topProcessesVisibleCount)")
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                            Stepper("", value: $store.topProcessesVisibleCount, in: 3...10)
-                                .labelsHidden()
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            FormRowLabel(
+                                icon: "list.number",
+                                title: "Visible Processes",
+                                subtitle: "Number of process rows shown in the menu (3–10)"
+                            )
+                            Spacer()
+                            HStack(spacing: 6) {
+                                Text("\(store.topProcessesVisibleCount)")
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                Stepper("", value: $store.topProcessesVisibleCount, in: 3...10)
+                                    .labelsHidden()
+                            }
                         }
+
+                        Toggle(isOn: $store.liveProcessSampling) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Live Activity")
+                                Text("Sample every 100 ms to catch short-lived processes. Uses more CPU and Energy.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(.leading, 37)
                     }
 
                     Toggle(isOn: $store.showSwapInTopProcesses) {
@@ -546,27 +556,6 @@ private struct FlagshipSettingsFormView: View {
                             title: "Show Swap in RAM Processes",
                             subtitle: "Show Swap usage next to TOP PROCESSES on the RAM tab"
                         )
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                    Picker(selection: $store.energyAveragingWindow) {
-                        Text("30 Minutes").tag(1800)
-                        Text("1 Hour (Default)").tag(3600)
-                        Text("2 Hours").tag(7200)
-                        Text("3 Hours").tag(10800)
-                        Text("5 Hours").tag(18000)
-                        Text("10 Hours").tag(36000)
-                    } label: {
-                        FormRowLabel(
-                            icon: "bolt.fill",
-                            title: "Energy Window",
-                            subtitle: "Time span used to rank Top Energy processes"
-                        )
-                    }
-                    .disabled(store.energySinceUnplug)
-
-                    Toggle("Count Energy Since Unplug", isOn: $store.energySinceUnplug)
-                        .padding(.leading, 37)
                     }
                 }
 

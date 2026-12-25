@@ -1,5 +1,4 @@
 import Cocoa
-import IOKit.ps
 
 final class MetricsDashboardView: NSView {
     let history: MetricsHistory
@@ -21,18 +20,12 @@ final class MetricsDashboardView: NSView {
     }
     override var isFlipped: Bool { true }
 
-    private struct BatteryStatus: Equatable {
-        let percent: Int
-        let isLowBattery: Bool
-        let onACPower: Bool
-        let isCharging: Bool
-        /// macOS estimate in minutes until full or empty.
-        let estimatedMinutes: Int?
-    }
-
     private var topProcesses: TopProcessesSnapshot?
     private var selectedCategory: ProcessCategory = .energy
     private var batteryStatus: BatteryStatus?
+    private var categories: [ProcessCategory] {
+        batteryStatus == nil ? [.cpu, .memory] : ProcessCategory.allCases
+    }
     private var processScrollOffset: CGFloat = 0
     private var scrollMonitor: Any?
     private var lastScrollEventTimestamp: TimeInterval = -1
@@ -86,7 +79,7 @@ final class MetricsDashboardView: NSView {
         switch selectedCategory {
         case .cpu: return topProcesses?.cpu ?? []
         case .memory: return topProcesses?.memory ?? []
-        case .energy: return topProcesses?.energy ?? []
+        case .energy: return batteryStatus?.onACPower == false ? topProcesses?.energy ?? [] : []
         }
     }
     private var maxProcessScrollOffset: CGFloat {
@@ -102,7 +95,8 @@ final class MetricsDashboardView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: Self.viewWidth, height: initialHeight))
         appearance = NSAppearance(named: .darkAqua)
         applyCollapsedLayout()
-        batteryStatus = Self.readBatteryStatus()
+        batteryStatus = BatteryStatus.read()
+        if batteryStatus == nil { selectedCategory = .cpu }
         updateButton.isHidden = !UpdateChecker.shared.updateAvailable
         addSubview(updateButton)
         layoutHeaderRightItems()
@@ -196,38 +190,6 @@ final class MetricsDashboardView: NSView {
         }
     }
 
-    private static func readBatteryStatus() -> BatteryStatus? {
-        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else {
-            return nil
-        }
-        for ps in list {
-            guard let desc = IOPSGetPowerSourceDescription(info, ps)?.takeUnretainedValue() as? [String: Any],
-                  (desc[kIOPSTypeKey] as? String) == kIOPSInternalBatteryType,
-                  let current = desc[kIOPSCurrentCapacityKey] as? Int,
-                  let maxCap = desc[kIOPSMaxCapacityKey] as? Int, maxCap > 0 else {
-                continue
-            }
-            let percent = max(0, min(100, Int((Double(current) / Double(maxCap) * 100.0).rounded())))
-            let powerState = desc[kIOPSPowerSourceStateKey] as? String
-            let onACPower = powerState == kIOPSACPowerValue
-            let isCharging = desc[kIOPSIsChargingKey] as? Bool ?? false
-            let isLowBattery = percent <= 20 || IOPSGetBatteryWarningLevel() != kIOPSLowBatteryWarningNone
-            let estimatedMinutes: Int?
-            if isCharging {
-                estimatedMinutes = desc[kIOPSTimeToFullChargeKey] as? Int
-            } else if powerState == kIOPSBatteryPowerValue {
-                estimatedMinutes = desc[kIOPSTimeToEmptyKey] as? Int
-            } else {
-                estimatedMinutes = nil
-            }
-            return BatteryStatus(percent: percent, isLowBattery: isLowBattery,
-                                 onACPower: onACPower, isCharging: isCharging,
-                                 estimatedMinutes: estimatedMinutes)
-        }
-        return nil
-    }
-
     private static let batteryTimeGap: CGFloat = 6
 
     private func batteryTimeDisplay(for battery: BatteryStatus?) -> (text: String, weight: NSFont.Weight)? {
@@ -292,9 +254,16 @@ final class MetricsDashboardView: NSView {
         needsDisplay = true
     }
 
-    private func refreshBatteryStatus() {
-        let latest = Self.readBatteryStatus()
+    func refreshBatteryStatus() {
+        let latest = BatteryStatus.read()
         if latest != batteryStatus {
+            if latest == nil && selectedCategory == .energy { selectedCategory = .cpu }
+            if latest?.onACPower != batteryStatus?.onACPower {
+                if let snapshot = topProcesses {
+                    topProcesses = TopProcessesSnapshot(cpu: snapshot.cpu, memory: snapshot.memory, energy: [])
+                }
+                if selectedCategory == .energy { processScrollOffset = 0 }
+            }
             batteryStatus = latest
             layoutHeaderRightItems()
             needsDisplay = true
@@ -507,17 +476,9 @@ final class MetricsDashboardView: NSView {
 
         // Section Title
         let sectionTitle: String
-        if selectedCategory == .energy {
-            let win = Preferences.shared.energyAveragingWindow
-            if Preferences.shared.energySinceUnplug, let mins = topProcesses?.energySinceUnplugMinutes {
-                sectionTitle = mins >= 60 ? "TOP PROCESSES · \(mins / 60)H \(mins % 60)M" : "TOP PROCESSES · \(mins)M"
-            } else if win >= 3600 {
-                let hours = win / 3600
-                sectionTitle = "TOP PROCESSES · \(hours)H"
-            } else {
-                let mins = win / 60
-                sectionTitle = "TOP PROCESSES · \(mins)M"
-            }
+        if selectedCategory == .energy, batteryStatus?.onACPower == false,
+           let mins = topProcesses?.energySinceUnplugMinutes {
+            sectionTitle = mins >= 60 ? "TOP PROCESSES · \(mins / 60)H \(mins % 60)M" : "TOP PROCESSES · \(mins)M"
         } else if selectedCategory == .memory, Preferences.shared.showSwapInTopProcesses, let swapMB = latest?.swapUsedMB {
             let swapText = swapMB >= 1024 ? String(format: "%.1f GB", swapMB / 1024) : String(format: "%.0f MB", swapMB)
             sectionTitle = "TOP PROCESSES · SWAP \(swapText)"
@@ -531,7 +492,6 @@ final class MetricsDashboardView: NSView {
         NSColor.labelColor.withAlphaComponent(0.06).setFill()
         NSBezierPath(roundedRect: tabContainerRect, xRadius: 5.5, yRadius: 5.5).fill()
 
-        let categories = ProcessCategory.allCases
         let segWidth = tabContainerRect.width / CGFloat(categories.count)
         for (idx, cat) in categories.enumerated() {
             let isSelected = (selectedCategory == cat)
@@ -556,7 +516,18 @@ final class MetricsDashboardView: NSView {
         let items = currentProcessItems
         let listRect = processListRect
 
-        if items.isEmpty {
+        if selectedCategory == .energy, let battery = batteryStatus, battery.onACPower {
+            let message = battery.adapterMessage
+            let center = listRect.midY
+            if let icon = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Power adapter") {
+                let config = NSImage.SymbolConfiguration(paletteColors: [.systemGreen])
+                icon.withSymbolConfiguration(config)?.draw(in: NSRect(x: listRect.midX - 7, y: center - 29, width: 14, height: 16))
+            }
+            label(message.title, rect: NSRect(x: 0, y: center - 12, width: listRect.width, height: 23),
+                  size: 17, weight: .semibold, color: .labelColor, alignment: .center)
+            label(message.detail, rect: NSRect(x: 0, y: center + 10, width: listRect.width, height: 16),
+                  size: 11, alignment: .center)
+        } else if items.isEmpty {
             label("Sampling active processes…", rect: NSRect(x: 14, y: listRect.midY - 8, width: Self.viewWidth - 28, height: 16),
                   size: 10, color: .tertiaryLabelColor, alignment: .center)
         } else {
@@ -710,10 +681,10 @@ final class MetricsDashboardView: NSView {
         // 1. Tab switching (swallow event so NSMenu does not dismiss)
         if tabContainerRect.contains(loc) {
             stopMomentumScroll()
-            let segWidth = tabContainerRect.width / CGFloat(ProcessCategory.allCases.count)
+            let segWidth = tabContainerRect.width / CGFloat(categories.count)
             let index = Int((loc.x - tabContainerRect.minX) / segWidth)
-            if let cat = ProcessCategory(rawValue: index), cat != selectedCategory {
-                selectedCategory = cat
+            if categories.indices.contains(index), categories[index] != selectedCategory {
+                selectedCategory = categories[index]
                 processScrollOffset = 0
                 needsDisplay = true
             }
