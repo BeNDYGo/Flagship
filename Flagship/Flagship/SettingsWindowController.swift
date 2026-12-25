@@ -526,7 +526,7 @@ private struct FlagshipSettingsFormView: View {
                     if hasBattery {
                         HStack {
                             FormRowLabel(
-                                icon: "bolt.arrow.circlepath",
+                                icon: "arrow.counterclockwise",
                                 title: "Reset Energy",
                                 subtitle: "Clear app battery usage and restart the Energy timer"
                             )
