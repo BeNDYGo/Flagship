@@ -37,6 +37,14 @@ class Preferences {
         set { defaults.set(newValue, forKey: "colorMetrics"); notify() }
     }
 
+    var menuBarRefreshSeconds: Int {
+        get {
+            let seconds = defaults.integer(forKey: "menuBarRefreshSeconds")
+            return [3, 5].contains(seconds) ? seconds : 1
+        }
+        set { defaults.set(newValue, forKey: "menuBarRefreshSeconds"); notify() }
+    }
+
     var showSpeed: Bool {
         get { defaults.object(forKey: "showSpeed") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "showSpeed"); notify() }

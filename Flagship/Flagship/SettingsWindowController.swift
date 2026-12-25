@@ -8,6 +8,7 @@ import SwiftUI
 @MainActor
 private final class SettingsStore: ObservableObject {
     @Published var showFlag: Bool { didSet { sync(\.showFlag, showFlag) } }
+    @Published var menuBarRefreshSeconds: Int { didSet { sync(\.menuBarRefreshSeconds, menuBarRefreshSeconds) } }
     @Published var showSpeed: Bool { didSet { sync(\.showSpeed, showSpeed) } }
     @Published var showArrows: Bool { didSet { sync(\.showArrows, showArrows) } }
     @Published var showIPInsteadOfFlag: Bool { didSet { sync(\.showIPInsteadOfFlag, showIPInsteadOfFlag) } }
@@ -40,6 +41,7 @@ private final class SettingsStore: ObservableObject {
     init() {
         let p = Preferences.shared
         self.showFlag = p.showFlag
+        self.menuBarRefreshSeconds = p.menuBarRefreshSeconds
         self.showSpeed = p.showSpeed
         self.showArrows = p.showArrows
         self.showIPInsteadOfFlag = p.showIPInsteadOfFlag
@@ -92,6 +94,7 @@ private final class SettingsStore: ObservableObject {
         defer { isSyncingFromPrefs = false }
         let p = Preferences.shared
         if showFlag != p.showFlag { showFlag = p.showFlag }
+        if menuBarRefreshSeconds != p.menuBarRefreshSeconds { menuBarRefreshSeconds = p.menuBarRefreshSeconds }
         if showSpeed != p.showSpeed { showSpeed = p.showSpeed }
         if showArrows != p.showArrows { showArrows = p.showArrows }
         if showIPInsteadOfFlag != p.showIPInsteadOfFlag { showIPInsteadOfFlag = p.showIPInsteadOfFlag }
@@ -420,6 +423,18 @@ private struct FlagshipSettingsFormView: View {
 
             // ── MENU BAR ──
                 Section("Menu Bar") {
+                    Picker(selection: $store.menuBarRefreshSeconds) {
+                        Text("1 Second (Default)").tag(1)
+                        Text("3 Seconds").tag(3)
+                        Text("5 Seconds").tag(5)
+                    } label: {
+                        FormRowLabel(
+                            icon: "timer",
+                            title: "Refresh Interval",
+                            subtitle: "Update CPU, memory, temperature and network speed"
+                        )
+                    }
+
                     Toggle(isOn: $store.showFlag) {
                         FormRowLabel(
                             icon: "flag",

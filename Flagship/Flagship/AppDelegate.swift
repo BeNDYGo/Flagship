@@ -17,6 +17,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var powerSource: CFRunLoopSource?
     private let history = MetricsHistory()
     private lazy var dashboard = MetricsDashboardView(history: history)
+    // The dashboard receives every sample. The two one-second sources tick independently.
+    private var systemRefresh = MenuBarRefresh()
+    private var speedRefresh = MenuBarRefresh()
     private var monitorStarted = false
     private var monitorInterface: String?
     private var ipMenuItem: NSMenuItem?
@@ -72,6 +75,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Wire up callbacks
         networkMonitor.onSpeedUpdate = { [weak self] upload, download in
             guard let self = self else { return }
+            guard self.speedRefresh.shouldDisplaySample(seconds: Preferences.shared.menuBarRefreshSeconds) else { return }
             self.menuBarView.updateSpeeds(upload: upload, download: download)
             self.updateMenuBarWidth()
         }
@@ -81,6 +85,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.dashboard.refresh()
         }
 
+        ipFetcher.onIPChange = { UpdateChecker.shared.check(ipChanged: true) }
         ipFetcher.onUpdate = { [weak self] flag, ipString in
             guard let self = self else { return }
             self.currentIP = ipString
@@ -109,12 +114,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         systemMonitor.onUpdate = { [weak self] cpu, memory, processes in
             guard let self = self else { return }
-            self.menuBarView.updateSystem(cpu: cpu, memory: memory)
             self.history.append(cpu: cpu, memory: memory)
             if let processes, self.dashboard.isMenuOpen {
                 self.dashboard.updateTopProcesses(processes)
             }
             self.dashboard.refresh()
+            guard self.systemRefresh.shouldDisplaySample(seconds: Preferences.shared.menuBarRefreshSeconds) else { return }
+            self.menuBarView.updateSystem(cpu: cpu, memory: memory)
             let temperature: String
             if cpu.temperature > 0 {
                 let window = Preferences.shared.temperatureAveragingWindow
@@ -167,7 +173,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     
     @objc func preferencesChanged() {
-        startNetworkMonitor() // Restart timer if interval changed
+        startNetworkMonitor()
         menuBarView.applyPreferences()
         dashboard.applyPreferences()
         updateMenuBarWidth()
@@ -211,6 +217,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !monitorStarted || monitorInterface != prefs.lockedInterface else { return }
         monitorStarted = true
         monitorInterface = prefs.lockedInterface
+        speedRefresh = MenuBarRefresh()
         networkMonitor.start()
     }
     

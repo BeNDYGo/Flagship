@@ -12,6 +12,7 @@ final class IPFlagFetcher {
     }()
     static let unknownFlag = "🏳️"
     var onUpdate: ((String, String) -> Void)?
+    var onIPChange: (() -> Void)?
     private var lastConfirmedIP: String?
     private var generation = 0
     private var batch = 0
@@ -148,7 +149,9 @@ final class IPFlagFetcher {
                        let result = provider.parse(json), let flag = Self.flag(country: result.country),
                        Self.isIPAddress(result.ip) {
                         won = true
+                        let changed = self.lastConfirmedIP.map { $0 != result.ip } ?? false
                         self.lastConfirmedIP = result.ip
+                        if changed { self.onIPChange?() }
                         if remaining == 0 { self.tasks.removeAll() }
                         if result.ip == previousIP, retriesLeft > 0 {
                             self.performBatch(generation: generation, previousIP: previousIP, retriesLeft: retriesLeft - 1)

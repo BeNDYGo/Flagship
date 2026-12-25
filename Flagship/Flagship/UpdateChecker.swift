@@ -1,9 +1,10 @@
 import Cocoa
 
-final class UpdateChecker: NSObject {
+final class UpdateChecker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     static let shared = UpdateChecker()
     static let changedNotification = Notification.Name("UpdateCheckerChanged")
     static let releasesURL = URL(string: "https://github.com/BeNDYGo/Flagship/releases/latest")!
+    private let installationID = InstallationID.current
     private let latestVersionKey = "lastSuccessfullyCheckedVersion"
     private let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -13,7 +14,10 @@ final class UpdateChecker: NSObject {
     }()
     private var timer: Timer?
     private var checking = false
-    private var retryAfterWake = false
+    private var retries = WakeRetries()
+    private var retryWork: DispatchWorkItem?
+    private var pendingWake = false
+    private var pendingIPChange = false
 
     var updateAvailable: Bool {
         guard let latest = UserDefaults.standard.string(forKey: latestVersionKey),
@@ -43,21 +47,34 @@ final class UpdateChecker: NSObject {
         self.timer = timer
     }
 
-    func check(afterWake: Bool = false) {
+    func check(afterWake: Bool = false, ipChanged: Bool = false) {
         guard !checking else {
-            retryAfterWake = retryAfterWake || afterWake
+            pendingWake = pendingWake || afterWake
+            pendingIPChange = pendingIPChange || ipChanged
+            return
+        }
+        if afterWake {
+            retryWork?.cancel()
+            retryWork = nil
+            retries.start()
+        } else if retryWork != nil {
+            // The scheduled wake retry will use the current network.
             return
         }
         checking = true
         let endpoint = URL(string: "https://bendygo.github.io/PingCountryURL/url.json")!
-        fetch(endpoint) { [weak self] data in
+        fetch(URLRequest(url: endpoint)) { [weak self] data in
             guard let self = self else { return }
             guard let data = data, let response = try? JSONDecoder().decode(Endpoint.self, from: data),
                   let url = URL(string: response.url), url.scheme?.lowercased() == "https", url.host != nil else {
                 DispatchQueue.main.async { self.finishCheck(version: nil) }
                 return
             }
-            self.fetch(url) { data in
+            var request = URLRequest(url: url)
+            request.setValue(self.installationID, forHTTPHeaderField: "X-Installation-ID")
+            request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+                             forHTTPHeaderField: "X-App-Version")
+            self.fetch(request) { data in
                 let version = data.flatMap { try? JSONDecoder().decode(Version.self, from: $0).version }
                 DispatchQueue.main.async { self.finishCheck(version: version) }
             }
@@ -66,24 +83,42 @@ final class UpdateChecker: NSObject {
 
     private func finishCheck(version: String?) {
         checking = false
-        let shouldRetry = retryAfterWake
-        retryAfterWake = false
-        guard let version = version, Self.parts(version) != nil else {
-            if shouldRetry { check() }
+        let wake = pendingWake
+        let changed = pendingIPChange
+        pendingWake = false
+        pendingIPChange = false
+        if let version, Self.parts(version) != nil {
+            retries.reset()
+            UserDefaults.standard.set(version, forKey: latestVersionKey)
+            NotificationCenter.default.post(name: Self.changedNotification, object: self)
+        } else if !wake, let delay = retries.nextDelay() {
+            let work = DispatchWorkItem { [weak self] in
+                self?.retryWork = nil
+                self?.check()
+            }
+            retryWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(delay), execute: work)
             return
         }
-        UserDefaults.standard.set(version, forKey: latestVersionKey)
-        NotificationCenter.default.post(name: Self.changedNotification, object: self)
+        if wake || changed { check(afterWake: wake, ipChanged: changed) }
     }
 
-    private func fetch(_ url: URL, completion: @escaping (Data?) -> Void) {
-        session.dataTask(with: url) { data, response, error in
+    // Never forward installation headers to a redirect destination.
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    private func fetch(_ request: URLRequest, completion: @escaping (Data?) -> Void) {
+        let task = session.dataTask(with: request) { data, response, error in
             guard error == nil, let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
                 completion(nil)
                 return
             }
             completion(data)
-        }.resume()
+        }
+        if request.value(forHTTPHeaderField: "X-Installation-ID") != nil { task.delegate = self }
+        task.resume()
     }
 
     private struct Endpoint: Decodable { let url: String }
