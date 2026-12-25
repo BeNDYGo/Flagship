@@ -105,6 +105,26 @@ final class ProcessMonitor {
         mach_timebase_info(&timebase)
     }
 
+    func resetEnergy(completion: @escaping (Result<Bool, Error>) -> Void) {
+        queue.async {
+            do {
+                let level = BatteryStatus.read().flatMap { battery -> Double? in
+                    guard !battery.onACPower else { return nil }
+                    return self.rawBatteryLevel() ?? Double(battery.percent)
+                }
+                try self.energy.reset(batteryLevel: level, now: Date.timeIntervalSinceReferenceDate)
+                self.prevEnergyByPid.removeAll()
+                self.trackedAppsMeta.removeAll()
+                self.collectingEnergy = level != nil
+                // Baseline cumulative process counters before the next regular sample.
+                if self.collectingEnergy { self.collectProcesses() }
+                DispatchQueue.main.async { completion(.success(level != nil)) }
+            } catch {
+                DispatchQueue.main.async { completion(.failure(error)) }
+            }
+        }
+    }
+
     func flushEnergy() {
         queue.sync { energy.save() }
     }

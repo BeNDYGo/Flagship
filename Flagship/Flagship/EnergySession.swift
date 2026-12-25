@@ -108,12 +108,28 @@ final class EnergyStore {
         dirty = true
     }
 
+    func reset(batteryLevel: Double?, now: TimeInterval) throws {
+        var fresh = EnergySession()
+        if let batteryLevel {
+            fresh.observe(level: batteryLevel, external: false, now: now)
+        }
+        try write(fresh)
+        session = fresh
+        needsRead = false
+        dirty = false
+        lastAttempt = ProcessInfo.processInfo.systemUptime
+    }
+
+    private func write(_ state: EnergySession) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(state).write(to: url, options: .atomic)
+    }
+
     func save(force: Bool = true, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard dirty, !needsRead, force || uptime - lastAttempt >= 300 else { return }
         lastAttempt = uptime
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(session).write(to: url, options: .atomic)
+            try write(session)
             dirty = false
         } catch {
             NSLog("Flagship: cannot save energy state: %@", error.localizedDescription)

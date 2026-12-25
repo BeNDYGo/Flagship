@@ -358,6 +358,9 @@ private struct BatteryCardThumbnail: View {
 private struct FlagshipSettingsFormView: View {
     @ObservedObject var store: SettingsStore
     let onResetDefaults: () -> Void
+    let onResetEnergy: () -> Void
+    private let hasBattery = BatteryStatus.read() != nil
+    @State private var confirmingEnergyReset = false
     let onOpenReleases: () -> Void
 
     private var appVersion: String {
@@ -520,6 +523,26 @@ private struct FlagshipSettingsFormView: View {
                         .disabled(store.batteryDisplayMode == .off)
                     }
 
+                    if hasBattery {
+                        HStack {
+                            FormRowLabel(
+                                icon: "bolt.arrow.circlepath",
+                                title: "Reset Energy",
+                                subtitle: "Clear app battery usage and restart the Energy timer"
+                            )
+                            Spacer()
+                            Button("Reset…", role: .destructive) {
+                                confirmingEnergyReset = true
+                            }
+                            .alert("Reset Energy?", isPresented: $confirmingEnergyReset) {
+                                Button("Reset", role: .destructive, action: onResetEnergy)
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text("This clears the current Energy table and elapsed time. Tracking restarts on battery power. Your settings stay unchanged.")
+                            }
+                        }
+                    }
+
                     Picker(selection: $store.temperatureAveragingWindow) {
                         Text("15s (Default)").tag(15)
                         Text("10s Average").tag(10)
@@ -674,7 +697,7 @@ private struct FlagshipSettingsFormView: View {
 class SettingsWindowController: NSWindowController {
     private let store = SettingsStore()
 
-    convenience init() {
+    convenience init(onResetEnergy: @escaping () -> Void) {
         let screenVisible = NSScreen.main?.visibleFrame.height ?? 900
         let windowHeight = min(680 * 1.2, screenVisible - 80)
 
@@ -700,6 +723,7 @@ class SettingsWindowController: NSWindowController {
         let rootView = FlagshipSettingsFormView(
             store: store,
             onResetDefaults: { [weak self] in self?.resetDefaults() },
+            onResetEnergy: onResetEnergy,
             onOpenReleases: { NSWorkspace.shared.open(UpdateChecker.releasesURL) }
         )
         window.contentViewController = NSHostingController(rootView: rootView)

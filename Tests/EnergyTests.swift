@@ -56,6 +56,17 @@ struct EnergyTests {
         let flushed = try read()
         precondition(flushed.joulesByApp == ["new": 5])
 
+        resumed.observe(level: 90, external: false, now: 100100)
+        try resumed.reset(batteryLevel: 90, now: 100200)
+        let restarted = try read()
+        precondition(restarted.startedAt == 100200 && restarted.batteryRefLevel == 90)
+        precondition(restarted.batteryDrainPercent == 0 && restarted.joulesByApp.isEmpty)
+        resumed.observe(level: 89, external: false, now: 100220)
+        precondition(resumed.session.batteryDrainPercent == 1)
+        try resumed.reset(batteryLevel: nil, now: 100230)
+        let pluggedIn = try read()
+        precondition(!pluggedIn.active && pluggedIn.batteryDrainPercent == 0)
+
         func message(_ percent: Int, _ charging: Bool, _ minutes: Int?) -> String {
             BatteryStatus(percent: percent, isLowBattery: false, onACPower: true,
                           isCharging: charging, estimatedMinutes: minutes).adapterMessage.title

@@ -223,7 +223,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     
     @objc func openSettings() {
         if settingsController == nil {
-            settingsController = SettingsWindowController()
+            settingsController = SettingsWindowController { [weak self] in
+                self?.processMonitor.resetEnergy { result in
+                    switch result {
+                    case .success(let active):
+                        self?.dashboard.clearEnergyResults(active: active)
+                    case .failure(let error):
+                        NSAlert(error: error).runModal()
+                    }
+                }
+            }
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsController?.window?.makeKeyAndOrderFront(nil)

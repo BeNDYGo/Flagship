@@ -336,6 +336,13 @@ final class MetricsDashboardView: NSView {
         path.fill()
     }
 
+    func clearEnergyResults(active: Bool) {
+        let current = topProcesses ?? .empty
+        if selectedCategory == .energy { processScrollOffset = 0 }
+        updateTopProcesses(TopProcessesSnapshot(cpu: current.cpu, memory: current.memory,
+            energy: [], energySinceUnplugMinutes: active ? 0 : nil))
+    }
+
     func updateTopProcesses(_ snapshot: TopProcessesSnapshot) {
         self.topProcesses = snapshot
         processScrollOffset = min(maxProcessScrollOffset, max(0, processScrollOffset))
