@@ -40,7 +40,7 @@ class Preferences {
     var menuBarRefreshSeconds: Int {
         get {
             let seconds = defaults.integer(forKey: "menuBarRefreshSeconds")
-            return [3, 5].contains(seconds) ? seconds : 1
+            return [1, 3, 5].contains(seconds) ? seconds : 3
         }
         set { defaults.set(newValue, forKey: "menuBarRefreshSeconds"); notify() }
     }

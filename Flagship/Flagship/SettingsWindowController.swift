@@ -427,8 +427,8 @@ private struct FlagshipSettingsFormView: View {
             // ── MENU BAR ──
                 Section("Menu Bar") {
                     Picker(selection: $store.menuBarRefreshSeconds) {
-                        Text("1 Second (Default)").tag(1)
-                        Text("3 Seconds").tag(3)
+                        Text("1 Second").tag(1)
+                        Text("3 Seconds (Default)").tag(3)
                         Text("5 Seconds").tag(5)
                     } label: {
                         FormRowLabel(
