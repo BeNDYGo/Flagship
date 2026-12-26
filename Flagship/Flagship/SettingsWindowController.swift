@@ -30,6 +30,8 @@ private final class SettingsStore: ObservableObject {
 
     @Published var launchAtLogin: Bool
     @Published var updateAvailable: Bool
+    @Published var checkingVersion = UpdateChecker.shared.checking
+    @Published var versionMessage = UpdateChecker.shared.checkMessage
     @Published var interfaces: [(displayName: String, rawName: String?)] = []
     @Published var providerLatencies: [String: String] = [:]
     @Published var isTestingProviders = false
@@ -117,6 +119,8 @@ private final class SettingsStore: ObservableObject {
 
     @objc private func updateAvailabilityDidChange() {
         updateAvailable = UpdateChecker.shared.updateAvailable
+        checkingVersion = UpdateChecker.shared.checking
+        versionMessage = UpdateChecker.shared.checkMessage
     }
 
     func refreshInterfaces() {
@@ -395,31 +399,58 @@ private struct FlagshipSettingsFormView: View {
 
                     Spacer()
 
-                    if store.updateAvailable {
-                        Button {
-                            onOpenReleases()
-                        } label: {
-                            HStack(spacing: 4.5) {
-                                Image(systemName: "arrow.down")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                Text("Update App")
-                                    .font(.system(size: 12, weight: .medium))
+                    VStack(alignment: .trailing, spacing: 4) {
+                        HStack(spacing: 8) {
+                            if store.updateAvailable {
+                                Button {
+                                    onOpenReleases()
+                                } label: {
+                                    HStack(spacing: 4.5) {
+                                        Image(systemName: "arrow.down")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                        Text("Update App")
+                                            .font(.system(size: 12, weight: .medium))
+                                    }
+                                    .foregroundStyle(Color(nsColor: NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue))
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 26)
+                                    .background(
+                                        Capsule()
+                                            .fill(Color(nsColor: .systemBlue).opacity(0.08))
+                                    )
+                                    .overlay(
+                                        Capsule()
+                                            .stroke(Color(nsColor: .systemBlue).opacity(0.55), lineWidth: 1)
+                                    )
+                                    .contentShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .foregroundStyle(Color(nsColor: NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue))
-                            .padding(.horizontal, 12)
-                            .frame(height: 26)
-                            .background(
-                                Capsule()
-                                    .fill(Color(nsColor: .systemBlue).opacity(0.08))
-                            )
-                            .overlay(
-                                Capsule()
-                                    .stroke(Color(nsColor: .systemBlue).opacity(0.55), lineWidth: 1)
-                            )
-                            .contentShape(Capsule())
+                            Button {
+                                UpdateChecker.shared.check(manual: true)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "arrow.clockwise")
+                                    if !store.updateAvailable {
+                                        Text(store.checkingVersion ? "Checking…" : "Check for Updates")
+                                    }
+                                }
+                                .font(.system(size: 12, weight: .medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("Check for Updates")
+                            .help("Check for Updates")
+                            .disabled(store.checkingVersion)
                         }
-                        .buttonStyle(.plain)
+                        if let message = store.versionMessage {
+                            Text(message)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.trailing)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    .frame(maxWidth: 238, alignment: .trailing)
                 }
                 .padding(.vertical, 2)
             }
