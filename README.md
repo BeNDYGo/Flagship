@@ -12,16 +12,16 @@
   </p>
 
   <p>
-    <b>English</b> |
-    <a href="README-RU.md">Русский</a>
+    <b>Русский</b> |
+    <a href="README-EN.md">English</a>
   </p>
 
   <p>
-    <b>Flagship</b> is a lightweight, informative system monitor for the macOS menu bar. The application combines real-time network activity monitoring, core system metrics (CPU load, RAM with Swap, CPU temperature), and a detailed process activity and battery drain tracker.
+    <b>Flagship</b> — системный монитор для строки меню macOS. Приложение объединяет сетевой монитор в реальном времени, системные метрики (загрузка процессора, оперативная память со Swap, температура CPU) и детальный трекер активности и энергопотребления процессов.
   </p>
 
   <p>
-    <img src="Screenshot1.png" width="191" height="36" alt="Flagship Menu Bar Indicator (Light)" />
+    <img src="Screenshot1.png" width="191" height="36" alt="Индикатор Flagship в строке меню (светлая тема)" />
     &nbsp;
   </p>
 </div>
@@ -38,116 +38,116 @@
 </table>
 
 <div align="center">
-  <img src="Screenshot3.png" width="450" alt="Flagship 1.4.0 settings" /><br>
-  <sub>Settings in 1.4.0. In 1.5.0, Top Processes includes Live Activity and no longer has an Energy Window picker.</sub>
+  <img src="Screenshot3.png" width="450" alt="Настройки Flagship 1.4.0" /><br>
+  <sub>Настройки версии 1.4.0. В версии 1.5.0 в Top Processes появился переключатель Live Activity и исчез выбор периода Energy Window.</sub>
 </div>
 
 
-## Key Features
+## Основные возможности
 
-- **Compact menu bar indicator**: Two-line display showing current upload and download speeds, country flag / external IP, CPU load, used RAM (with optional Swap inclusion), and temperature.
-- **Pop-up metrics dashboard**: 5-minute historical sparkline graphs for each metric (CPU, RAM, temperature, and combined network graph), plus a live battery indicator in the header with a circular charge ring (`Off` / `Percent` / `Ring & %`), charging/adapter state distinction, color-coded normal / Low Power Mode / low-battery states, and optional **macOS estimates for time to empty or time to full charge**.
-- **Collapsible Live Activity tiles**: One-click collapsible graph section to instantly switch into a compact process monitor view.
-- **Top Processes** ranks up to 10 apps by CPU, RAM and battery use. Choose 3–10 visible rows and optionally show Swap in the RAM header. On Macs with a built-in battery, **Energy** shows estimated battery use since unplugging. When power is connected, the tab shows time to full charge or adapter status.
-- **Country flag and external IP.** Flagship checks your public IP at startup, once a minute and after network or VPN changes.
-- **Metric colors.** The menu bar can highlight CPU load, temperature and macOS memory pressure. The dashboard and Settings use a dark appearance.
-- **Settings.** Choose visible metrics, adjust temperature smoothing, select a network interface and compare the IP and country returned by each lookup service.
-- **Update notifications.** Flagship checks at startup, hourly and after wake. When an update is available, **Update App** appears in the dashboard and Settings.
-- **Native monitoring.** Flagship reads SMC sensors and Mach statistics directly using Swift and system frameworks.
+- **Компактный индикатор в строке меню**: двухстрочное отображение текущей скорости отдачи и загрузки, флага страны / внешнего IP, загрузки CPU, объема занятой памяти (с опциональным учетом Swap) и температуры.
+- **Всплывающий дашборд с графиками**: история за последние 5 минут для каждого показателя (CPU, RAM, температура и объединенный график сети), а также индикатор батареи в заголовке с кольцом заряда (`Off` / `Percent` / `Ring & %`), различением зарядки и работы от адаптера, цветовой индикацией (обычный режим, Low Power Mode, низкий заряд) и опциональным **прогнозом macOS до разрядки или полной зарядки**.
+- **Сворачиваемый блок Live Activity**: возможность одним кликом свернуть сетку графиков, переключив дашборд в компактный режим со списком активных процессов.
+- **Top Processes** показывает до 10 приложений по CPU, RAM и расходу батареи. На экране помещается от 3 до 10 строк. На вкладке RAM можно вывести Swap в заголовке. На Mac со встроенной батареей вкладка **Energy** показывает расход с момента отключения питания. При подключении адаптера вместо списка появляется время до полной зарядки или состояние питания.
+- **Страна и внешний IP.** Flagship проверяет внешний адрес при запуске, раз в минуту и после смены сети или VPN.
+- **Цвета показателей.** В строке меню можно включить подсветку загрузки CPU, температуры и давления памяти macOS. Дашборд и настройки используют тёмную тему.
+- **Настройки.** Можно выбрать показатели в строке меню, настроить сглаживание температуры, закрепить сетевой интерфейс и сравнить IP и страну по ответам разных сервисов.
+- **Уведомления об обновлениях.** Проверка выполняется при запуске, раз в час и после выхода из сна. Если доступна новая версия, кнопка **Update App** появляется в дашборде и настройках.
+- **Системный мониторинг.** Flagship читает датчики SMC и статистику ядра Mach напрямую через системные фреймворки macOS.
 
 ---
 
-## Installation
+## Установка
 
-### Requirements
-- macOS 13.0 (Ventura) or later.
-- Universal binary for Apple Silicon (arm64) and Intel (x86_64).
+### Требования
+- macOS 13.0 (Ventura) или новее.
+- Поддерживаются Apple Silicon (arm64) и Intel (x86_64).
 
-### Downloading Pre-built App
-1. Download `Flagship.dmg` (or `Flagship.zip`) from the [Releases](https://github.com/BeNDYGo/Flagship/releases) page.
-2. Open `Flagship.dmg` and drag `Flagship.app` into your `/Applications` folder.
-3. Launch the app. The indicator will appear in your menu bar.
-4. Click the indicator to view the dashboard. Use **Settings...** in the menu to customize appearance and enable **Launch at Login**.
+### Загрузка готовой версии
+1. Скачайте образ `Flagship.dmg` (или архив `Flagship.zip`) со страницы [Releases](https://github.com/BeNDYGo/Flagship/releases).
+2. Откройте `Flagship.dmg` и перетащите `Flagship.app` в папку `/Applications`.
+3. Запустите приложение. В строке меню появится индикатор.
+4. По клику на индикатор открывается дашборд. В меню доступен пункт **Settings...**, где можно настроить внешний вид и включить **Launch at Login** (автозапуск при входе).
 
-> **Note on First Launch (macOS Gatekeeper):**  
-> Because this application uses an ad-hoc local signature without a paid Apple Developer certificate, macOS may warn you on first launch.
+> **Примечание при первом запуске (Gatekeeper):**<br>
+> Поскольку сборка подписана локальной ad-hoc подписью без платного сертификата Apple Developer, при первом открытии macOS может предупредить о неизвестном разработчике.
 >
-> **Ways to open the app:**
-> 1) Run in Terminal (fastest and most reliable method for all versions, including macOS 15 Sequoia):  
+> **Способы открыть приложение:**
+> 1) Выполните в Терминале (быстрый и надежный способ для всех версий, включая macOS 15 Sequoia):<br>
 > ```sh
 > xattr -cr /Applications/Flagship.app
 > ```
-> 2) Or go to **System Settings** → **Privacy & Security** → scroll down to the **Security** section and click **Open Anyway**.
+> 2) Либо откройте **Системные настройки** → **Конфиденциальность и безопасность** (Privacy & Security) → пролистайте вниз до раздела **Безопасность** (Security) и нажмите **Открыть в любом случае** (Open Anyway).
 >
-> <img src="Screenshot5.png" width="420" alt="Open Anyway in Privacy & Security" />
+> <img src="Screenshot5.png" width="420" alt="Кнопка Open Anyway в разделе Конфиденциальность и безопасность" />
 >
-> 3) On older macOS versions: right-click (or Control-click) `Flagship.app` in Finder and select **Open**.
+> 3) В старых версиях macOS: нажмите на `Flagship.app` правой кнопкой мыши (или Control + клик) и выберите **Открыть**.
 
 ---
 
-## Building from Source
+## Сборка из исходников
 
-To build the application yourself, you will need Xcode Command Line Tools.
+Для самостоятельной сборки понадобятся Xcode Command Line Tools.
 
-1. Clone the repository:
+1. Клонируйте репозиторий:
    ```sh
    git clone https://github.com/BeNDYGo/Flagship.git
    cd Flagship
    ```
-2. Build the application (`.app`):
+2. Соберите приложение (`.app`):
    ```sh
    ./build.sh
    ```
-   The script compiles a universal binary for `arm64` and `x86_64`, packages the bundle, and ad-hoc signs it. The compiled application will be generated at `build/Flagship.app`.
+   Скрипт компилирует universal binary под архитектуры `arm64` и `x86_64`, собирает бандл и подписывает его локальной ad-hoc подписью. Готовое приложение будет расположено в `build/Flagship.app`.
 
-3. *(Optional)* Build the disk image installer (`.dmg`):
+3. *(Опционально)* Соберите готовый образ диска (`.dmg`):
    ```sh
    ./create-dmg.sh
    ```
-   The script verifies `build/Flagship.app` (running `build.sh` if needed), attaches the `/Applications` shortcut, and generates a compressed `build/Flagship.dmg` disk image.
+   Скрипт проверяет наличие `build/Flagship.app` (при необходимости вызывает `build.sh`), создает ярлык на `/Applications` и генерирует сжатый образ `build/Flagship.dmg` для удобной установки.
 
 ---
 
-## Technical Details and Architecture
+## Технические детали и нюансы реализации
 
-1. **Menu bar typography and layout**: Uses a fixed 9.5 pt regular font (`monospacedDigitSystemFont`) to avoid indicator jitter when digits change. Automatic narrowing is disabled — reserved width remains consistent even when numbers drop to single digits or zeros. Remaining metrics are automatically centered when others are hidden.
-2. **Color System Metrics.** CPU changes from green to orange at 50% and red at 80%. Temperature thresholds are 70 °C and 90 °C. RAM follows macOS memory pressure. The battery indicator is yellow in Low Power Mode, otherwise red at 20% or below or on a system warning, and green in normal use.
-3. **Sampling frequency.** System metrics and the open process table refresh once per second. Enable **Live Activity** under **Settings → Top Processes → Visible Processes** to sample every 100 ms and catch more short-lived tasks. This uses more CPU and is off by default. With the menu closed, Flagship samples processes every 15 seconds.
-4. **RAM and Swap.** Flagship sums internal, wired and compressed page counts from `host_statistics64` and multiplies by the page size. It reads used Swap via `vm.swapusage`. **Add Swap to Menu Bar Memory** includes Swap in the menu bar total by default. **Show Swap in RAM Processes** controls the separate Swap value in the RAM tab header.
-5. **CPU temperature sampling and smoothing**: Read directly through IOKit from the `AppleSMC` driver. Features a moving average filter (CPU Temp Smoothing up to 30 seconds) to mitigate short thermal spikes, alongside a Highlight Thermal Bursts indicator.
-6. **Battery ring and time estimation**: The header indicator supports three modes (`Off`, `Percent`, `Ring & %`) and distinguishes active charging from holding on AC power. Flagship uses only the macOS estimates for time to empty (`kIOPSTimeToEmptyKey`) and time to full charge (`kIOPSTimeToFullChargeKey`). Missing or nonpositive estimates are hidden. Macs without a built-in battery show no battery indicator.
-7. **Process and energy tracking.** Flagship allocates observed battery drain using changes in per-process energy counters. When counters are unavailable, including on some Intel Macs, it estimates each app’s share from CPU time and changes in wakeup counts. Values may stay at zero until the first measurable drop in charge. Helper processes, including system WebKit and video services, are grouped with their responsible application using the dynamically loaded private macOS API `responsibility_get_pid_responsible_for_pid`. No additional user permission is required; if the API or application owner is unavailable, grouping falls back to bundle and executable paths. Remaining macOS system daemons are consolidated under the unified `macOS System` item.
-8. **Network accounting and VPN handling**: In Auto mode, the monitor tallies only physical adapters (`en*`, `pdp_ip*`). Virtual tunnel interfaces (`utun*`) are excluded from the total to prevent double-counting traffic already routed through the physical adapter. When an interface is locked manually to a specific `utun*`, only that tunnel's traffic is counted.
-9. **Speed measurement accuracy**: Speeds are calculated using the byte delta divided by elapsed time measured by the monotonic clock (`uptimeNanoseconds`), rather than assuming a precise 1.000-second timer interval. When a new interface appears, a baseline snapshot is taken first to prevent artificial speed spikes. If a locked interface disconnects, speed drops to zero on the next sample.
-10. **Network change detection**: Combines `SCDynamicStore` notifications (global IPv4/IPv6 routing shifts, service state, link changes), `NWPathMonitor`, 1-second address polling, and system wake events (`didWakeNotification`).
-11. **Country lookup.** After 0.8 seconds without further network changes, Flagship queries enabled services in parallel and takes the first valid result. It retries up to twice if the lookup fails or the IP is unchanged, then checks again at three seconds. **Country Lookup Services** tests all five providers, including disabled ones, and shows each IP and country or availability. The providers are `ip-api.com` (HTTP), `ipapi.co`, `api.country.is`, `ipinfo.io` and `ipwho.is` (HTTPS).
-12. **Storage.** Five minutes of graphs stay in memory and clear on restart. Settings use `UserDefaults` in the `local.flagship.app` domain. Battery session totals persist in a local JSON file as described in the FAQ.
-13. **Updates.** At launch, hourly and after wake, Flagship retrieves version metadata. **Update App** opens GitHub Releases. Installation is manual.
+1. **Шрифт и верстка строки меню**: используется моноширинный шрифт 9.5 pt regular (`monospacedDigitSystemFont`), чтобы ширина не менялась при смене цифр. Автоматическое сжатие индикатора отключено — зарезервированная ширина не сужается при падении значений до единиц или нулей. При отключении отдельных метрик оставшиеся аккуратно центрируются.
+2. **Color System Metrics.** Цвет CPU меняется с зелёного на оранжевый при 50% и на красный при 80%. Для температуры пороги составляют 70 °C и 90 °C. Цвет RAM зависит от давления памяти macOS. В режиме энергосбережения индикатор батареи жёлтый. В остальных режимах он красный при заряде 20% и ниже или при системном предупреждении, зелёный при обычной работе.
+3. **Частота измерений.** Системные показатели и таблица в открытом меню обновляются раз в секунду. В разделе **Settings → Top Processes** под Visible Processes можно включить **Live Activity**. Тогда Flagship опрашивает процессы каждые 100 мс и учитывает больше кратковременных задач. Это повышает нагрузку на CPU, поэтому опция по умолчанию выключена. При закрытом меню опрос процессов выполняется раз в 15 секунд.
+4. **RAM и Swap.** Flagship складывает счётчики страниц внутренней, закреплённой и сжатой памяти из `host_statistics64` и умножает сумму на размер страницы. Объём занятой подкачки поступает из `vm.swapusage`. По умолчанию **Add Swap to Menu Bar Memory** добавляет Swap к RAM в строке меню. Параметр **Show Swap in RAM Processes** отдельно управляет показом Swap в заголовке вкладки RAM.
+5. **Температура процессора и сглаживание**: считывается напрямую через интерфейс IOKit драйвера `AppleSMC`. Доступно скользящее сглаживание показаний (CPU Temp Smoothing с окном до 30 секунд) для фильтрации кратковременных пиков, а также индикация тепловых всплесков (Highlight Thermal Bursts).
+6. **Кольцо батареи и оценка времени**: индикатор в заголовке поддерживает три режима (`Off`, `Percent`, `Ring & %`) и различает активную зарядку и удержание на питании от сети. Flagship показывает только прогноз macOS до разрядки (`kIOPSTimeToEmptyKey`) или полной зарядки (`kIOPSTimeToFullChargeKey`). Если оценка отсутствует или не превышает нуля, время скрыто. На Mac без встроенной батареи индикатор не отображается.
+7. **Процессы и батарея.** Flagship распределяет измеренный разряд между приложениями по приросту счётчиков энергии. Если счётчик недоступен, в том числе на некоторых Mac с Intel, приложение оценивает вклад по процессорному времени и приросту числа пробуждений. До первого измеренного снижения заряда значения могут оставаться нулевыми. Вспомогательные процессы, включая системные сервисы WebKit и обработки видео, объединяются с приложением-владельцем через динамически загружаемый приватный API macOS `responsibility_get_pid_responsible_for_pid`. Дополнительное пользовательское разрешение не требуется; если API или приложение-владелец недоступны, используется группировка по путям бандлов и исполняемых файлов. Остальные системные демоны группируются в `macOS System`.
+8. **Учёт сетевого трафика и VPN**: в режиме Auto монитор опрашивает только физические интерфейсы (`en*`, `pdp_ip*`). Трафик туннелей `utun*` исключён из общей суммы, так как пакеты VPN уже физически проходят через основной сетевой адаптер (это предотвращает удвоение скорости). При ручном выборе конкретного `utun*` считается трафик только этого туннеля.
+9. **Точность скорости сети**: скорость вычисляется по дельте байт между вызовами, делённой на фактически прошедшее время (`uptimeNanoseconds`), а не по расчётному интервалу таймера. При подключении нового интерфейса сначала снимается нулевая точка отсчёта, исключая скачки скорости.
+10. **Детекция смены сети**: приложение комбинирует `SCDynamicStore` (изменение глобального маршрута IPv4/IPv6, статуса сервисов и линков), `NWPathMonitor`, посекундную проверку адресов и события пробуждения macOS (`didWakeNotification`).
+11. **Определение страны.** Через 0,8 секунды после последнего изменения сети Flagship параллельно опрашивает включённые сервисы и принимает первый корректный ответ. При ошибке или прежнем IP возможны ещё две попытки. Через три секунды от начала проверки выполняется контрольный запрос. Раздел **Country Lookup Services** проверяет все пять сервисов, включая отключённые, и показывает IP и страну либо недоступность сервиса. Используются `ip-api.com` (HTTP), `ipapi.co`, `api.country.is`, `ipinfo.io` и `ipwho.is` (HTTPS).
+12. **Хранение данных.** Графики за пять минут хранятся в оперативной памяти и очищаются при перезапуске. Настройки сохраняются в `UserDefaults` в домене `local.flagship.app`. Итоги сеанса работы от батареи записываются в локальный JSON, подробнее в FAQ.
+13. **Обновления.** При запуске, каждый час и после пробуждения Flagship запрашивает сведения о версии. Кнопка **Update App** открывает GitHub Releases. Пользователь устанавливает обновление вручную.
 
 ---
 
-## License
+## Лицензия
 
-Flagship is available under the [MIT License](LICENSE).
+Flagship распространяется по [лицензии MIT](LICENSE).
 
-## FAQ
+## Частые вопросы
 
-### Is Flagship a free alternative to iStat Menus or Stats?
+### Подойдёт ли Flagship как бесплатная альтернатива iStat Menus или Stats?
 
-Yes. Flagship is a free, open-source macOS menu bar system monitor. Its two-line indicator shows live network speeds, CPU load and temperature, and RAM usage with optional swap. One click opens five-minute graphs and lists of the top processes by CPU, RAM, or energy. Flagship also shows a country flag for your public IP and estimates how much battery charge each app used since you unplugged your Mac.
+Да. Flagship — бесплатный системный монитор с открытым исходным кодом для строки меню macOS. Двухстрочный индикатор показывает текущую скорость сети, загрузку и температуру процессора, а также занятую память с опциональным учётом Swap. По клику открываются графики за пять минут и списки процессов по загрузке CPU, памяти и энергопотреблению. Flagship также показывает флаг страны по внешнему IP и оценивает, сколько заряда потратило каждое приложение с момента отключения Mac от питания.
 
-Stats also offers modules for GPU usage, disk activity, and Bluetooth devices. iStat Menus adds features such as weather, monitoring alerts, and fan control. See the [Stats feature list](https://github.com/exelban/stats#features) and [iStat Menus feature list](https://bjango.com/mac/istatmenus/).
+В Stats также есть модули для мониторинга GPU, активности дисков и Bluetooth-устройств. В iStat Menus доступны, например, прогноз погоды, уведомления по системным метрикам и управление вентиляторами. Подробнее в описаниях [Stats](https://github.com/exelban/stats#features) и [iStat Menus](https://bjango.com/mac/istatmenus/).
 
-### Can Flagship monitor network speed over a VPN?
+### Можно ли измерять скорость сети при включённом VPN?
 
-Yes. In Auto mode, Flagship counts traffic on physical network interfaces and skips VPN tunnels to avoid counting the same traffic twice. To measure only the VPN tunnel, choose its `utun` interface under **Settings → Network & IP → Lock Interface**. The country flag follows the location of your public IP as your connection changes.
+Да. В режиме Auto Flagship учитывает трафик на физических сетевых интерфейсах и пропускает VPN-туннели, чтобы избежать двойного подсчёта. Чтобы измерять трафик только через VPN, выберите интерфейс `utun` в **Settings → Network & IP → Lock Interface**. Флаг страны обновляется по внешнему IP при изменении подключения.
 
-### How can I see which apps drain my MacBook battery?
+### Как узнать, какие приложения расходуют заряд MacBook?
 
-Open **Energy** in the Flagship menu. Tracking starts automatically when you unplug your Mac. Connecting power resets the session. Macs without a built-in battery hide both the Energy tab and the battery indicator.
+Откройте **Energy** в меню Flagship. Отсчёт начинается автоматически при отключении адаптера. Подключение питания сбрасывает сеанс. На компьютерах без встроенной батареи вкладка Energy и индикатор заряда скрыты.
 
-Flagship stores current session totals in `~/Library/Application Support/Flagship/energy-state.json`. It saves changes every five minutes, when power changes, before sleep and on normal quit. The first launch of 1.5.0 after upgrading from 1.4.0 clears the previous minute-by-minute history. If the JSON is corrupt, Flagship starts fresh.
+Flagship хранит итоги текущего сеанса в `~/Library/Application Support/Flagship/energy-state.json`. Изменения сохраняются каждые пять минут, при смене источника питания, перед сном и при штатном выходе. При первом запуске версии 1.5.0 после обновления с 1.4.0 старая поминутная история сбрасывается. Если JSON повреждён, Flagship начинает новый сеанс.
 
-### Does Flagship work on Apple Silicon and Intel Macs?
+### Работает ли Flagship на Mac с Apple Silicon и Intel?
 
-Yes. The universal build runs on both Apple Silicon and Intel Macs with macOS 13 Ventura or later. The dashboard shows battery status on Macs with a built-in battery.
+Да. Универсальная сборка работает на Mac с Apple Silicon и Intel под управлением macOS 13 Ventura или новее. Панель показывает состояние аккумулятора на Mac со встроенной батареей.
