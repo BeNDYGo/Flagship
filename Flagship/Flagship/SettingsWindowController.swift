@@ -399,41 +399,38 @@ private struct FlagshipSettingsFormView: View {
 
                     Spacer()
 
-                    VStack(alignment: .trailing, spacing: 4) {
-                        HStack(spacing: 8) {
-                            if store.updateAvailable {
-                                Button {
-                                    onOpenReleases()
-                                } label: {
-                                    HStack(spacing: 4.5) {
-                                        Image(systemName: "arrow.down")
-                                            .font(.system(size: 10.5, weight: .semibold))
-                                        Text("Update App")
-                                            .font(.system(size: 12, weight: .medium))
-                                    }
-                                    .foregroundStyle(Color(nsColor: NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue))
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 26)
-                                    .background(
-                                        Capsule()
-                                            .fill(Color(nsColor: .systemBlue).opacity(0.08))
-                                    )
-                                    .overlay(
-                                        Capsule()
-                                            .stroke(Color(nsColor: .systemBlue).opacity(0.55), lineWidth: 1)
-                                    )
-                                    .contentShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
+                    if store.updateAvailable {
+                        Button {
+                            onOpenReleases()
+                        } label: {
+                            HStack(spacing: 4.5) {
+                                Image(systemName: "arrow.down")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text("Update App")
+                                    .font(.system(size: 12, weight: .medium))
                             }
+                            .foregroundStyle(Color(nsColor: NSColor.systemBlue.blended(withFraction: 0.25, of: .white) ?? .systemBlue))
+                            .padding(.horizontal, 12)
+                            .frame(height: 26)
+                            .background(
+                                Capsule()
+                                    .fill(Color(nsColor: .systemBlue).opacity(0.08))
+                            )
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color(nsColor: .systemBlue).opacity(0.55), lineWidth: 1)
+                            )
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        VStack(alignment: .trailing, spacing: 4) {
                             Button {
                                 UpdateChecker.shared.check(manual: true)
                             } label: {
                                 HStack(spacing: 5) {
                                     Image(systemName: "arrow.clockwise")
-                                    if !store.updateAvailable {
-                                        Text(store.checkingVersion ? "Checking…" : "Check for Updates")
-                                    }
+                                    Text(store.checkingVersion ? "Checking…" : "Check for Updates")
                                 }
                                 .font(.system(size: 12, weight: .medium))
                             }
@@ -441,16 +438,16 @@ private struct FlagshipSettingsFormView: View {
                             .accessibilityLabel("Check for Updates")
                             .help("Check for Updates")
                             .disabled(store.checkingVersion)
+                            if let message = store.versionMessage {
+                                Text(message)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.trailing)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
-                        if let message = store.versionMessage {
-                            Text(message)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.trailing)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        .frame(maxWidth: 238, alignment: .trailing)
                     }
-                    .frame(maxWidth: 238, alignment: .trailing)
                 }
                 .padding(.vertical, 2)
             }
