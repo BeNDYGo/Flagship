@@ -39,7 +39,6 @@
 
 <div align="center">
   <img src="Screenshot3.png" width="450" alt="Настройки Flagship 1.4.0" /><br>
-  <sub>Настройки версии 1.4.0. В версии 1.5.0 в Top Processes появился переключатель Live Activity и исчез выбор периода Energy Window.</sub>
 </div>
 
 

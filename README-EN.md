@@ -39,7 +39,6 @@
 
 <div align="center">
   <img src="Screenshot3.png" width="450" alt="Flagship 1.4.0 settings" /><br>
-  <sub>Settings in 1.4.0. In 1.5.0, Top Processes includes Live Activity and no longer has an Energy Window picker.</sub>
 </div>
 
 
